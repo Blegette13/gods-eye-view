@@ -1,6 +1,6 @@
 # Step 40C-62D-C14B2C3A — First Reviewer Bootstrap Ceremony: Non-Authorizing Review Gate
 
-**Status November 19, 2026: STAGED on `bdp-development`; the operator's focused Node tests, complete regression suite and production build are PENDING. A sandboxed JavaScript assertion replay passed 28/28 checks; this is not real identity-provider verification or an administrator account.**
+**December 7, 2026.** At `ecb779f` on Linux with Node 24.22.3, all 28 focused tests and all 1,745 land tests passed with zero failures or skips. Vite 6.4.5 built 250 modules with the documented 2 GiB heap setting. The Windows operator check below is pending. This stage reviews a proposed first-administrator setup and grants no account permissions.
 
 ## Verified foundation
 
@@ -53,7 +53,7 @@ npm.cmd run test:land
 node --max-old-space-size=2048 .\node_modules\vite\bin\vite.js build
 ```
 
-Expected **28 focused tests** and predicted **1,745 complete land tests** (1,717 previously screenshot-verified + 28 newly staged), plus successful Vite build. These next operator results are not yet observed. The known Vite large-chunk warning remains nonblocking.
+On Windows, expect **28 focused tests**, **1,745 complete land tests**, and a successful Vite build. The known Vite large-chunk warning can appear on a successful build.
 
 **No Docker commands, migrations, JWTs, roles, credentials or real administrator invitations are needed for C14B2C3A.** Never execute the existing owner-only SQL against persistent `ldos_auth_dev`, disclose DPAPI/Supabase secrets, reuse a disposable synthetic role as a live admin, or bypass the independent reviewer trust boundary.
 

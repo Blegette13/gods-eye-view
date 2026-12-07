@@ -16,7 +16,7 @@ import { PRIVATE_GEOMETRY_PUBLICATION_REVIEW_SQL } from
 import { SEALED_GEOMETRY_ROLE_ATTESTATION_SQL } from
   '../../../server/providers/bdp-parcel-sealed-geometry-rpc.js';
 import { PRIVATE_SEALED_INITIAL_RPC_SQL } from './parcelSealedInitialPagePlan.js';
-import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from './parcelKeysetPagination.js';
+import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 
 const NOW=1_000_000;
 const LOGIN_A='ldos_parcel_authority_test';

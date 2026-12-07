@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createTrustedParcelCountySessionVerifier } from './bdp-parcel-county-session.js';
-import { createPrivateSealedGeometryReadBoundary } from '../../src/bdp/ingestion/parcelPrivateGeometryReadBoundary.js';
+import { createPrivateSealedGeometryReadBoundary } from './bdp-parcel-private-geometry-read-boundary.js';
 import { createFixedSealedGeometryRpcReader } from './bdp-parcel-sealed-geometry-rpc.js';
 import { isCanonicalPrivatePolicyEpochSnapshot } from './bdp-parcel-policy-epoch-reader.js';
 

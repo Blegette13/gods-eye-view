@@ -10,7 +10,7 @@ import { parseBoundedParcelPageRequest } from './parcelPageContract.js';
 import {
   buildPrivateSealedInitialRpcStatement, PRIVATE_SEALED_INITIAL_RPC_SQL,
 } from './parcelSealedInitialPagePlan.js';
-import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from './parcelKeysetPagination.js';
+import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 
 const LOGIN='ldos_parcel_geometry_test';
 const fields=['same_principal','safe_principal','no_schema_create',

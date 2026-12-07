@@ -23,7 +23,7 @@ import {PRIVATE_CURRENT_RUN_EPOCH_ROLE_ATTESTATION_SQL} from
 import {PRIVATE_CURRENT_SEALED_RUN_EPOCH_SQL} from
   '../../../server/providers/bdp-parcel-current-sealed-run-epoch.js';
 import {PRIVATE_SEALED_INITIAL_RPC_SQL} from './parcelSealedInitialPagePlan.js';
-import {PRIVATE_PARCEL_KEYSET_RPC_SQL} from './parcelKeysetPagination.js';
+import {PRIVATE_PARCEL_KEYSET_RPC_SQL} from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 
 const NOW=1_000_000;
 const LOGINS={

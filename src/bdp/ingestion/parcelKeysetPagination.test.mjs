@@ -8,7 +8,7 @@ import {
   PRIVATE_PARCEL_KEYSET_RPC_SQL,
   MAX_PRIVATE_CURSOR_AGE_MS,
   MAX_PRIVATE_CURSOR_CHARS,
-} from './parcelKeysetPagination.js';
+} from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 
 const KEY = Buffer.alloc(32, 0x41);
 const NOW = 1_000_000;
@@ -210,7 +210,7 @@ test('private data is never returned, serialized as geometry, or declared comple
 });
 
 test('cursor logic is unrouted and does not install a reader or modify Cesium', () => {
-  const code = readFileSync(new URL('./parcelKeysetPagination.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../../../server/providers/bdp-parcel-keyset-pagination.js', import.meta.url), 'utf8');
   assert.doesNotMatch(code, /createServer\(|\.listen\(|new Pool\(|fetch\(/);
   assert.match(code, /parcel_geometry_keyset_rpc/);
   assert.doesNotMatch(code, /\b(?:CREATE ROLE|GRANT EXECUTE|CREATE FUNCTION)\b/);

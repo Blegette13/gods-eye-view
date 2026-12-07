@@ -1,13 +1,13 @@
-import { parseBoundedParcelPageRequest } from './parcelPageContract.js';
+import { parseBoundedParcelPageRequest } from '../../src/bdp/ingestion/parcelPageContract.js';
 import {
   createPrivateParcelKeysetPagination,
   PRIVATE_PARCEL_KEYSET_RPC_SQL,
-} from './parcelKeysetPagination.js';
+} from './bdp-parcel-keyset-pagination.js';
 import {
   PRIVATE_SEALED_INITIAL_RPC_SQL,
   buildPrivateSealedInitialRpcStatement,
-} from './parcelSealedInitialPagePlan.js';
-import { validatePrivateSealedGeometryPage } from './parcelSealedGeometryPageValidator.js';
+} from '../../src/bdp/ingestion/parcelSealedInitialPagePlan.js';
+import { validatePrivateSealedGeometryPage } from '../../src/bdp/ingestion/parcelSealedGeometryPageValidator.js';
 
 /**
  * Step 40C-32: UNROUTED, PRIVATE-ONLY composition for synthetic integration.

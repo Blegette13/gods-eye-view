@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPrivateSealedGeometryReadBoundary } from './parcelPrivateGeometryReadBoundary.js';
+import { createPrivateSealedGeometryReadBoundary } from '../../../server/providers/bdp-parcel-private-geometry-read-boundary.js';
 import { PRIVATE_SEALED_INITIAL_RPC_SQL } from './parcelSealedInitialPagePlan.js';
-import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from './parcelKeysetPagination.js';
+import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 
 const NOW=1_000_000;
 const KEY=Buffer.alloc(32,0x3a);
@@ -271,7 +271,7 @@ test('a zero-row page is not evidence that viewport or county was evaluated',asy
 });
 
 test('module cannot serve an HTTP response, instantiate database client or mount Cesium',()=>{
-  const code=readFileSync(new URL('./parcelPrivateGeometryReadBoundary.js',
+  const code=readFileSync(new URL('../../../server/providers/bdp-parcel-private-geometry-read-boundary.js',
     import.meta.url),'utf8');
   assert.doesNotMatch(code,/createServer\(|\.listen\(|new Pool\(|fetch\(/);
   assert.doesNotMatch(code,/GRANT EXECUTE|CREATE ROLE|CREATE TABLE|response\.end\(/);

@@ -21,7 +21,7 @@ import {PRIVATE_POLICY_EPOCH_ROLE_ATTESTATION_SQL} from
 import {PRIVATE_POLICY_EPOCH_SNAPSHOT_SQL} from
   '../../../server/providers/bdp-parcel-policy-epoch-reader.js';
 import {PRIVATE_SEALED_INITIAL_RPC_SQL} from './parcelSealedInitialPagePlan.js';
-import {PRIVATE_PARCEL_KEYSET_RPC_SQL} from './parcelKeysetPagination.js';
+import {PRIVATE_PARCEL_KEYSET_RPC_SQL} from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 
 const NOW=1_000_000;
 const LOGIN_A='ldos_parcel_authority_test';

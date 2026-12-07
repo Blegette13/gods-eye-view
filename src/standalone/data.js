@@ -148,22 +148,33 @@ export function createStandaloneData({
       if (signal.aborted) return;
       const layer = dataManager.layers.get(id);
       const stats = layer?.getStats?.() || {};
-      window.dispatchEvent(new CustomEvent('land:discovery-layer-result', {
-        detail: {
-          county,
-          ok: enabled !== false && dataManager.isEnabled(id),
-          status: stats.status || 'unknown',
-          message: stats.lastError || stats.loadingLabel || 'Enable request was not successful',
-        },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('land:discovery-layer-result', {
+          detail: {
+            county,
+            ok: enabled !== false && dataManager.isEnabled(id),
+            status: stats.status || 'unknown',
+            message:
+              stats.lastError ||
+              stats.loadingLabel ||
+              'Enable request was not successful',
+          },
+        }),
+      );
     } catch (error) {
       if (signal.aborted || error?.name === 'AbortError') return;
-      window.dispatchEvent(new CustomEvent('land:discovery-layer-result', {
-        detail: {
-          county, ok: false,
-          message: error instanceof Error ? error.message : 'County parcel source unavailable',
-        },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('land:discovery-layer-result', {
+          detail: {
+            county,
+            ok: false,
+            message:
+              error instanceof Error
+                ? error.message
+                : 'County parcel source unavailable',
+          },
+        }),
+      );
     }
   };
   // A map moving ABOVE the 1.3 km Free Explorer threshold must immediately
@@ -177,12 +188,23 @@ export function createStandaloneData({
       console.warn('Free-browse elevated parcel refresh unavailable:', error);
     });
   };
-  window.addEventListener('land:discovery-free-zoomed-out', clearElevatedFreeParcels);
-  defer(() => window.removeEventListener('land:discovery-free-zoomed-out', clearElevatedFreeParcels));
+  window.addEventListener(
+    'land:discovery-free-zoomed-out',
+    clearElevatedFreeParcels,
+  );
+  defer(() =>
+    window.removeEventListener(
+      'land:discovery-free-zoomed-out',
+      clearElevatedFreeParcels,
+    ),
+  );
   window.addEventListener('land:discovery-enable-county', enableGuidedCounty);
   defer(() => {
     guidedActivation?.abort();
-    window.removeEventListener('land:discovery-enable-county', enableGuidedCounty);
+    window.removeEventListener(
+      'land:discovery-enable-county',
+      enableGuidedCounty,
+    );
   });
 
   let parcelSearchController = null;
@@ -220,7 +242,9 @@ export function createStandaloneData({
       });
       if (signal.aborted) return;
       if (enabled === false || !dataManager.isEnabled(layerId)) {
-        throw new Error(`${county} parcel layer could not be enabled for lookup`);
+        throw new Error(
+          `${county} parcel layer could not be enabled for lookup`,
+        );
       }
 
       if (command.kind === 'owner') {

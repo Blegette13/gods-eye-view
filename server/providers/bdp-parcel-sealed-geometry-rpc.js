@@ -1,6 +1,6 @@
 import { parseBoundedParcelPageRequest } from '../../src/bdp/ingestion/parcelPageContract.js';
 import { buildPrivateSealedInitialRpcStatement, PRIVATE_SEALED_INITIAL_RPC_SQL } from '../../src/bdp/ingestion/parcelSealedInitialPagePlan.js';
-import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from '../../src/bdp/ingestion/parcelKeysetPagination.js';
+import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from './bdp-parcel-keyset-pagination.js';
 
 /**
  * Steps 40C-33 / 40C-38 — UNROUTED pinned geometry-only fixed-RPC executor.

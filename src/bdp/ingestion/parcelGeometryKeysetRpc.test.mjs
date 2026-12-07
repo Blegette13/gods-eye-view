@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from './parcelKeysetPagination.js';
+import { PRIVATE_PARCEL_KEYSET_RPC_SQL } from '../../../server/providers/bdp-parcel-keyset-pagination.js';
 import { PARCEL_GEOMETRY_SNAPSHOT_SQL } from './parcelGeometrySnapshotPlan.js';
 
 const sql = readFileSync(new URL(

@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { parseBoundedParcelPageRequest } from './parcelPageContract.js';
-import { buildParcelViewportProbeStatement } from './parcelViewportReadPlan.js';
+import { parseBoundedParcelPageRequest } from '../../src/bdp/ingestion/parcelPageContract.js';
+import { buildParcelViewportProbeStatement } from '../../src/bdp/ingestion/parcelViewportReadPlan.js';
 
 /**
  * Step 40C-23: UNROUTED, SERVER-ONLY signed keyset pagination contract.
