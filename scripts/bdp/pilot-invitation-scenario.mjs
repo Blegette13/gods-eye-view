@@ -15,10 +15,10 @@ export async function installPilotSponsors(admin, pools, openPool, { createTestU
     await admin.query("ALTER ROLE " + login + " PASSWORD '" + password + "'");
     pools[key] = openPool(login, password);
   }
-  return context => exercisePilotInvitations(context, owner);
+  return owner;
 }
 
-async function exercisePilotInvitations({ admin, pools, provider, issuer, tokens, reviewer, first, second, createTestUser, enrollAuthenticator }, owner) {
+export async function exercisePilotInvitations({ admin, pools, provider, issuer, tokens, reviewer, first, second, createTestUser, enrollAuthenticator }, owner) {
   const config = { provider, verifierPool: pools.provider, managerPool: pools.manager, issuerPool: pools.issuer };
   const service = createPilotInvitations(config);
   const redeem = createInvitationRedemption(provider, pools.provider);

@@ -210,6 +210,26 @@ test('session shortlist creates separate stage board, moves parcel, and returns 
   }
 });
 
+test('a pilot-enabled acquisition board opens its own invitation inbox and preserves the board tab', () => {
+  const env = withDOM();
+  let workspace;
+  try {
+    workspace = mountLandWorkspaces();
+    const links = () => find(env.body, node => node.tagName === 'a' && node.textContent === 'Pilot invitations');
+    assert.equal(links().length, 0);
+    workspace.destroy();
+    workspace = mountLandWorkspaces({ pilotInvitationsEnabled: true });
+    assert.equal(links().length, 1);
+    const [link] = links();
+    assert.equal(link.getAttribute('href'), '/pilot/invitations');
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+  } finally {
+    workspace?.destroy();
+    env.restore();
+  }
+});
+
 test('Browse freely clears county preferences but preserves the session acquisition board', async () => {
   const env = withDOM();
   let workspace;

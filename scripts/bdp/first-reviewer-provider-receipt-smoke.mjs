@@ -88,7 +88,7 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.enrollment_reviewer_authorities')).rows[0].n, 0);
 }
 
-async function exerciseReceipts(context, enrollment, pilot) {
+async function exerciseReceipts(context, enrollment, pilot, delivery) {
   const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
@@ -103,7 +103,8 @@ async function exerciseReceipts(context, enrollment, pilot) {
     const openPool = (user, password) => new Pool({ ...connection, database: databaseName, user, password, max: 3,
       options: '-c default_transaction_isolation=serializable -c statement_timeout=12000' });
     if (enrollment) await enrollment.installEnrollmentRoles(admin, pools, openPool);
-    const prepareInvitations = pilot ? await pilot.installPilotSponsors(admin, pools, openPool, context) : undefined;
+    const pilotOwner = pilot && await pilot.installPilotSponsors(admin, pools, openPool, context);
+    if (delivery) await delivery.installRecipientInbox(admin, pools, openPool);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
@@ -163,7 +164,14 @@ async function exerciseReceipts(context, enrollment, pilot) {
       'JOIN ldos_bootstrap.provider_receipts r USING(receipt_id,challenge,duty,operator_oid) ' +
       'JOIN ldos_bootstrap.operators o ON o.role_oid=a.operator_oid WHERE a.challenge=$1 ORDER BY a.duty', [request.challenge]);
     assert.deepEqual(audit.rows, [{ duty: 'operations', subject: roster.operationsSubject }, { duty: 'security', subject: roster.securitySubject }]);
-    const verifyRevoked = enrollment && await enrollment.exerciseSuspendedEnrollment({ ...context, admin, pools, tokens, raceSingleCommit }, prepareInvitations);
+    const enrolledContext = { ...context, admin, pools, tokens, raceSingleCommit };
+    let verifyRevoked;
+    if (delivery) {
+      await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner);
+    } else if (enrollment) {
+      const prepare = pilot ? state => pilot.exercisePilotInvitations(state, pilotOwner) : undefined;
+      verifyRevoked = await enrollment.exerciseSuspendedEnrollment(enrolledContext, prepare);
+    }
     assert.equal((await pools.recovery.query('SELECT ldos_bootstrap.revoke_reviewer($1,$2,$3) AS revision',args)).rows[0].revision, '2');
     await assert.rejects(pools.executor.query(installSql, args), { code: '42501' });
     if (verifyRevoked) await verifyRevoked();
@@ -196,15 +204,20 @@ function dockerProof(mode) {
 }
 
 export async function runFirstReviewerProviderProof(args) {
-  const mode = ['--enroll-suspended','--pilot-invitations'].includes(args.at(-1)) ? args.at(-1) : null;
+  const mode = ['--enroll-suspended','--pilot-invitations','--invitation-delivery'].includes(args.at(-1)) ? args.at(-1) : null;
   const base = mode ? args.slice(0, -1) : args;
   if (base.length === 1 && base[0] === '--disposable-only') return dockerProof(mode);
   if (base.length !== 4 || base[0] !== '--disposable-only' || base[1] !== '--native') {
-    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [--enroll-suspended | --pilot-invitations]');
+    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [--enroll-suspended | --pilot-invitations | --invitation-delivery]');
   }
   const enrollment = mode ? await import('./suspended-enrollment-scenario.mjs') : null;
-  const pilot = mode === '--pilot-invitations' ? await import('./pilot-invitation-scenario.mjs') : null;
-  await runDisposableCustodianProvider([base[0], base[2], base[3]], context => exerciseReceipts(context, enrollment, pilot));
+  const delivery = mode === '--invitation-delivery' ? await import('./invitation-delivery-scenario.mjs') : null;
+  const pilot = (delivery || mode === '--pilot-invitations') ? await import('./pilot-invitation-scenario.mjs') : null;
+  await runDisposableCustodianProvider([base[0], base[2], base[3]], context => exerciseReceipts(context, enrollment, pilot, delivery));
+  if (delivery) {
+    console.log('PASS C14B2C3G: one email captured after retry. The signed-in applicant submitted the in-app invitation for independent review and enrolled suspended.');
+    return;
+  }
   if (pilot) {
     console.log('PASS C14B2C3F: owner and designated sponsors issued invitations. Removal invalidated unused invitations. Independent review enrolled one suspended account.');
     return;

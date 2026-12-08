@@ -38,12 +38,12 @@ function authenticatorCode(secret, counterValue) {
 }
 
 async function exerciseProvider(origin, issuer, signal, exerciseReceipts, database) {
-  async function request(path, method, body, token) {
+  async function request(path, method, body, token, requestSignal = signal) {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     const reply = await fetch(origin + path, {
       method, headers, body: JSON.stringify(body), redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      signal: AbortSignal.any([signal, requestSignal, AbortSignal.timeout(5000)]),
     });
     if (!reply.ok) throw new Error('Fixture Auth request failed (' + reply.status + ')');
     return method === 'DELETE' ? reply.body?.cancel() : reply.json();
@@ -53,13 +53,18 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
     LDOS_SUPABASE_DEV_URL: new URL(issuer).origin,
     LDOS_SUPABASE_DEV_PUBLISHABLE_KEY: 'sb_publishable_fixtureonly',
   };
+  const syntheticUsers = new Map();
   async function createTestUser() {
-    const session = await request('/signup', 'POST', {
-      email: randomBytes(12).toString('hex') + '@example.invalid',
-      password: randomBytes(24).toString('base64url'),
-    });
+    const credentials = { email: randomBytes(12).toString('hex') + '@example.invalid', password: randomBytes(24).toString('base64url') };
+    const session = await request('/signup', 'POST', credentials);
     assert.ok(session.user?.id && session.access_token);
-    return { subject: session.user.id, token: session.access_token };
+    syntheticUsers.set(session.user.id, session.access_token);
+    return { subject: session.user.id, token: session.access_token, credentials };
+  }
+  async function lookupTestDirectoryUser(subject, lookupSignal) {
+    const token = syntheticUsers.get(subject);
+    const user = token ? await request('/user', 'GET', undefined, token, lookupSignal) : null;
+    return { data: { user }, error: null };
   }
   async function enrollAuthenticator(initialToken) {
     const factor = await request('/factors', 'POST', { factor_type: 'totp' }, initialToken);
@@ -117,7 +122,7 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
   }
   if (exerciseReceipts) {
     await exerciseReceipts({
-      database, issuer, passwordTokens: sessions, completeMfa, createTestUser, enrollAuthenticator,
+      database, issuer, authOrigin: origin, lookupTestDirectoryUser, passwordTokens: sessions, completeMfa, createTestUser, enrollAuthenticator,
       verifyReviewer: () => reviewerAuthenticator.verify(),
       provider: { projectUrl: env.LDOS_SUPABASE_DEV_URL, publishableKey: env.LDOS_SUPABASE_DEV_PUBLISHABLE_KEY, fetchImpl },
       roster: { securitySubject: env.LDOS_BOOTSTRAP_SECURITY_SUBJECT, operationsSubject: env.LDOS_BOOTSTRAP_OPERATIONS_SUBJECT,
@@ -178,6 +183,7 @@ export async function runDisposableCustodianProvider([flag, authBinary, migratio
       GOTRUE_JWT_SECRET: randomBytes(40).toString('hex'), GOTRUE_JWT_ISSUER: issuer,
       GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated',
       GOTRUE_MAILER_AUTOCONFIRM: 'true', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true',
+      GOTRUE_CORS_ALLOWED_HEADERS: 'apikey',
       GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true', GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true',
     } });
     closed = new Promise(resolve => { auth.once('error', resolve); auth.once('close', resolve); });

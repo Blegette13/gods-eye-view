@@ -23,6 +23,8 @@ showLandDiscoveryGate()
     let mapDiscovery = null;
     mountLandWorkspaces({
       initialCriteria,
+      pilotInvitationsEnabled:
+        import.meta.env.VITE_LDOS_PILOT_INVITATIONS === 'true',
       onCriteriaChange(next) {
         currentCriteria = next;
         mapDiscovery?.setCriteria(next);

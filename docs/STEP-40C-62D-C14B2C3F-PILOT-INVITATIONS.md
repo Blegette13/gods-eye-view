@@ -31,3 +31,5 @@ The final line begins with `PASS C14B2C3F`. The test signs in temporary users, v
 | Remove or reappoint a sponsor | Removal immediately blocks new issuance and redemption of unused invitations from that designation. Reappointment creates a new revision. A previously redeemed application continues to independent review. |
 
 The proof checks repeated issuance, a delayed management action, an invitation prepared under a prior designation, a redemption transaction opened before removal, and an audit failure at commit. The owner and a designated sponsor each issue an invitation that a real test applicant redeems. The exercise also gives the reviewer an explicit sponsor designation to verify that the same person cannot approve their own invitation. All delivery takes place inside the test.
+
+Windows PowerShell and Docker passed this exercise on December 7, 2026 at `59f5788`. The operator's screenshot confirms issuance by the owner and designated sponsors, removal invalidating unused invitations, and independent review enrolling one suspended account.

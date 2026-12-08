@@ -5,16 +5,22 @@ import { createInvitationActorVerifier, isCustodianUuid } from './bdp-custodian-
 const record = 'SELECT ldos_enrollment.record_sponsor_action($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS receipt';
 const apply = 'SELECT ldos_enrollment.apply_sponsor_action($1,$2,$3,$4) AS receipt';
 
-export function createPilotInvitations({ provider, verifierPool, managerPool, issuerPool }) {
+export function createSponsorActionRecorder(provider, verifierPool) {
   const verify = createInvitationActorVerifier(provider);
-
-  async function perform(token, id, action, target, digest, pool) {
+  return async (token, id, action, target, digest) => {
     if (!isCustodianUuid(id) || !isCustodianUuid(target)) return null;
     const proof = await verify(token);
     if (!proof || proof.subject === target) return null;
     const staged = await committedReceipt(verifierPool, record, [id, action, proof.subject, target, proof.issuer, digest,
       proof.sessionDigest, proof.factorType, new Date(proof.verifiedAt * 1000), new Date(proof.expiresAt * 1000)]);
-    if (staged !== id) return null;
+    return staged === id ? id : null;
+  };
+}
+
+export function createPilotInvitations({ provider, verifierPool, managerPool, issuerPool }) {
+  const recordAction = createSponsorActionRecorder(provider, verifierPool);
+  async function perform(token, id, action, target, digest, pool) {
+    if (!await recordAction(token, id, action, target, digest)) return null;
     const applied = await committedReceipt(pool, apply, [id, action, target, digest]);
     return applied === id ? id : null;
   }

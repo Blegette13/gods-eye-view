@@ -38,7 +38,7 @@ function formatCriteria(criteria) {
  * Not a CRM or a security boundary: auth + Postgres RLS-backed saves belong
  * to a later backend milestone. No localStorage persistence or account claims.
  */
-export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange = null } = {}) {
+export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange = null, pilotInvitationsEnabled = false } = {}) {
   const acquisitions = createAcquisitionSession();
   let criteria = initialCriteria;
   let current = 'map';
@@ -77,6 +77,15 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
     make('h1', '', 'Acquisition board'),
     make('p', 'ldos-board-lede', 'Move shortlisted parcels through your acquisition process. Records remain preliminary until independently verified.'),
   );
+  if (pilotInvitationsEnabled) {
+    const invitations = make('a', 'ldos-board-invitations', 'Pilot invitations');
+    invitations.setAttribute('href', '/pilot/invitations');
+    // The acquisition board and current map selection are kept in this tab.
+    invitations.setAttribute('target', '_blank');
+    invitations.setAttribute('rel', 'noopener noreferrer');
+    invitations.setAttribute('aria-label', 'Pilot invitations (opens in a new tab)');
+    headingBlock.append(invitations);
+  }
   header.append(headingBlock, button('Back to map →', 'ldos-board-back', () => open('map')));
   const sessionNotice = make('p', 'ldos-board-session-notice',
     'SESSION PREVIEW — Your shortlist and preferences are not stored in an account. They will be lost on reload or closing this tab. No property is approved, market-listed, or cleared for development by this board.');
