@@ -89,3 +89,5 @@ Screenshot-verified C14B2C2B foundation: **1,717/1,717 land tests**, isolated PG
 ## December 7, 2026 — First reviewer verification
 
 Windows passed all 29 focused checks, 1,745 land tests and the Vite build at `b0dc946`. The [C14B2C3B PostgreSQL 17 proof](STEP-40C-62D-C14B2C3B-DISPOSABLE-FIRST-REVIEWER.md) records how two authenticated test custodians approve the first enrollment reviewer and how recovery revokes that authority.
+
+Windows Docker confirmed the disposable PostgreSQL approval and recovery at `72c07c4`. The [C14B2C3C custodian assurance check](STEP-40C-62D-C14B2C3C-CUSTODIAN-ASSURANCE.md) also passed with two separate TOTP enrollments on an isolated Supabase Auth server. The next database integration must bind those provider checks to one specific reviewer approval.

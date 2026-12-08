@@ -1,0 +1,125 @@
+import { AuthClient } from '@supabase/auth-js';
+import {
+  readSupabaseAuthJson,
+  resolveSupabaseAuthConfig,
+  validSupabaseAccessToken,
+} from './bdp-supabase-auth-user-verifier.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const FRESH_SECONDS = 15 * 60;
+const FACTOR_TYPES = new Map([
+  ['totp', 'totp'],
+  ['mfa/totp', 'totp'],
+  ['mfa/phone', 'phone'],
+  ['mfa/webauthn', 'webauthn'],
+]);
+
+function isId(value) {
+  return typeof value === 'string' && UUID.test(value) && value !== '00000000-0000-0000-0000-000000000000';
+}
+
+function seconds(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function authenticatedAudience(value) {
+  return value === 'authenticated' || (Array.isArray(value) &&
+    value.every(audience => typeof audience === 'string') && value.includes('authenticated'));
+}
+
+// One client per token check. The SDK may call /user during getClaims for a
+// symmetric key. Reuse that one live reply only within this check.
+function clientForToken({ baseUrl, publishableKey, fetchImpl }, token, signal) {
+  const issuer = baseUrl + '/auth/v1';
+  const userUrl = issuer + '/user';
+  const keysUrl = issuer + '/.well-known/jwks.json';
+  let currentUser;
+
+  async function read(url, bearer) {
+    const headers = { apikey: publishableKey, Accept: 'application/json', 'Cache-Control': 'no-store' };
+    if (bearer) headers.Authorization = 'Bearer ' + token;
+    const reply = await fetchImpl(url, {
+      method: 'GET', headers, redirect: 'error', cache: 'no-store', credentials: 'omit', signal,
+    });
+    const data = await readSupabaseAuthJson(reply, signal);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || signal.aborted) {
+      try { await reply.body?.cancel(); } catch { /* Already closed or cancelled. */ }
+      throw new Error('Provider evidence unavailable');
+    }
+    return data;
+  }
+
+  return new AuthClient({
+    url: issuer,
+    // The SDK keys its process-wide public signing-key cache by storageKey.
+    storageKey: 'ldos-custodian:' + issuer,
+    autoRefreshToken: false, persistSession: false, detectSessionInUrl: false, skipAutoInitialize: true,
+    fetch: async (url, options) => {
+      signal.throwIfAborted();
+      if (options?.method !== 'GET') throw new Error('Unexpected Auth request');
+      const authorization = new Headers(options.headers).get('authorization');
+      if (url === userUrl && authorization === 'Bearer ' + token) {
+        currentUser ??= read(userUrl, true);
+        return Response.json(await currentUser);
+      }
+      if (url === keysUrl && authorization === null) return Response.json(await read(keysUrl, false));
+      throw new Error('Unexpected Auth endpoint');
+    },
+  });
+}
+
+function eligibleClaims(claims, issuer, now) {
+  return claims && claims.iss === issuer && authenticatedAudience(claims.aud) &&
+    claims.role === 'authenticated' && claims.is_anonymous === false && claims.aal === 'aal2' &&
+    isId(claims.sub) && isId(claims.session_id) && Array.isArray(claims.amr) &&
+    seconds(claims.iat) && claims.iat <= now && seconds(claims.exp) && claims.exp > now &&
+    (claims.nbf === undefined || (seconds(claims.nbf) && claims.nbf <= now));
+}
+
+function recentMfa(claims, user, now) {
+  if (user?.id !== claims.sub || user.role !== 'authenticated' ||
+      user.is_anonymous !== false || !Array.isArray(user.factors)) return null;
+  const activeTypes = new Set(user.factors.filter(f => f?.status === 'verified').map(f => f.factor_type));
+  let latest = null;
+  for (const entry of claims.amr) {
+    const type = FACTOR_TYPES.get(entry?.method);
+    if (!type || !activeTypes.has(type) || !seconds(entry.timestamp) ||
+        entry.timestamp > claims.iat || now - entry.timestamp >= FRESH_SECONDS) continue;
+    if (!latest || entry.timestamp > latest.verifiedAt) {
+      latest = { factorType: type, verifiedAt: entry.timestamp };
+    }
+  }
+  return latest;
+}
+
+/** The caller owns the roster and candidate. The person being checked supplies only their access token. */
+export function createCustodianAssuranceCheck(config, { securitySubject, operationsSubject, candidateSubject }) {
+  const provider = resolveSupabaseAuthConfig(config);
+  const people = [securitySubject, operationsSubject, candidateSubject];
+  if (!people.every(isId) || new Set(people).size !== 3) {
+    throw new TypeError('Two distinct custodians and a separate reviewer candidate are required');
+  }
+  const duties = new Map([[securitySubject, 'security'], [operationsSubject, 'operations']]);
+  const issuer = provider.baseUrl + '/auth/v1';
+
+  return async function checkCustodian(token) {
+    if (!validSupabaseAccessToken(token)) return null;
+    try {
+      const signal = AbortSignal.timeout(5000);
+      const client = clientForToken(provider, token, signal);
+      const { data, error } = await client.getClaims(token);
+      if (error || !['ES256', 'RS256', 'HS256'].includes(data?.header?.alg) ||
+          !eligibleClaims(data.claims, issuer, Math.floor(Date.now() / 1000))) return null;
+      const duty = duties.get(data.claims.sub);
+      if (!duty) return null;
+      const live = await client.getUser(token);
+      const now = Math.floor(Date.now() / 1000);
+      if (live.error || signal.aborted || !eligibleClaims(data.claims, issuer, now)) return null;
+      const mfa = recentMfa(data.claims, live.data?.user, now);
+      if (!mfa) return null;
+      return Object.freeze({ duty, ...mfa, expiresAt: Math.min(data.claims.exp, mfa.verifiedAt + FRESH_SECONDS) });
+    } catch {
+      return null;
+    }
+  };
+}

@@ -51,7 +51,7 @@ function validProjectUrl(value) {
     return url.origin;
   } catch { return null; }
 }
-function validToken(value) {
+export function validSupabaseAccessToken(value) {
   return typeof value === 'string' && value.length <= MAX_TOKEN_BYTES
     && value.length >= 32 && JWT.test(value);
 }
@@ -61,7 +61,7 @@ function validUser(value) {
     || value.role !== 'authenticated' || value.is_anonymous !== false) return null;
   return value.id;
 }
-async function boundedJson(response, signal) {
+export async function readSupabaseAuthJson(response, signal) {
   if (!response || response.status !== 200 || !response.headers
     || typeof response.headers.get !== 'function'
     || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return null;
@@ -86,15 +86,14 @@ async function boundedJson(response, signal) {
     const buffer = new Uint8Array(bytes);
     let offset = 0;
     for (const chunk of chunks) { buffer.set(chunk,offset); offset += chunk.byteLength; }
-    const parsed = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
-    return validUser(parsed);
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer));
   } catch { return null; }
   finally {
     try { await reader.cancel(); } catch { /* response invalid/closed */ }
     try { reader.releaseLock(); } catch { /* response invalid/closed */ }
   }
 }
-export function createUnroutedSupabaseAuthVerifier(config) {
+export function resolveSupabaseAuthConfig(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)
     || !exactConfig(config)) throw new TypeError('Supabase URL and publishable key required');
   const baseUrl = validProjectUrl(config.projectUrl);
@@ -105,10 +104,14 @@ export function createUnroutedSupabaseAuthVerifier(config) {
   const publishableKey = config.publishableKey;
   const fetchImpl = config.fetchImpl ?? globalThis.fetch;
   if (typeof fetchImpl !== 'function') throw new TypeError('Server fetch is required');
+  return Object.freeze({ baseUrl, publishableKey, fetchImpl });
+}
+export function createUnroutedSupabaseAuthVerifier(config) {
+  const { baseUrl, publishableKey, fetchImpl } = resolveSupabaseAuthConfig(config);
   return Object.freeze({
     async verifyUserToken(input) {
       try {
-        if (!exactData(input,INPUT_KEYS) || !validToken(input.accessToken)
+        if (!exactData(input,INPUT_KEYS) || !validSupabaseAccessToken(input.accessToken)
           || !(input.signal instanceof AbortSignal) || input.signal.aborted) return null;
         // Never forward this token in a query string, logs, or a redirect.
         // Do not infer any MFA or county entitlements from successful /user.
@@ -128,7 +131,7 @@ export function createUnroutedSupabaseAuthVerifier(config) {
           signal:combined,
         });
         if (combined.aborted) return null;
-        const subject = await boundedJson(response,combined);
+        const subject = validUser(await readSupabaseAuthJson(response,combined));
         if (!subject || combined.aborted) return null;
         return Object.freeze({
           provider:'supabase',

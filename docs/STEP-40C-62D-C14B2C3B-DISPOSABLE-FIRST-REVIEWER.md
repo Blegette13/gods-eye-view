@@ -1,6 +1,6 @@
 # First enrollment reviewer approval in disposable PostgreSQL 17
 
-**C14B2C3B, December 7, 2026.** The Linux proof ran against PostgreSQL 17.12. Two independently authenticated test custodians approved the same candidate, a separate executor installed one enrollment reviewer, and a recovery login revoked that reviewer. The 1,748 land tests and Vite production build passed. The preceding Windows checkpoint at `b0dc946` passed 29 focused checks, 1,745 land tests and a 12.37-second build. Windows Docker verification of this new proof is pending.
+**C14B2C3B, December 7, 2026.** Windows PowerShell fast-forwarded to `72c07c4` and reported `PASS C14B2C3B` using Docker. Two authenticated test custodians approved the same candidate, a separate executor installed one enrollment reviewer, and recovery revoked the reviewer. The same proof passed on Linux with PostgreSQL 17.12, alongside 1,748 land tests and the Vite build. The preceding Windows checkout at `b0dc946` passed 29 focused checks, 1,745 land tests and a 12.37-second build.
 
 ## Who can approve
 
@@ -39,4 +39,4 @@ Expect 3 focused checks, 1,748 land tests, and a final line beginning with `PASS
 
 ## Production boundary
 
-This fixture uses synthetic subjects and separate database credentials managed by a single test harness. Real deployment still needs independently managed human credentials, provider-verified custodian and candidate identities, MFA evidence, and an operational recovery process. The application consumes none of these fixture roles or credentials. The next integration step is checking the real provider identity and assurance evidence against the approved custodian roster before recording an attestation.
+This fixture uses synthetic subjects and separate database credentials managed by a single test harness. Real deployment still needs independently managed human credentials, provider-verified custodian and candidate identities, MFA evidence, and an operational recovery process. The [custodian assurance check](STEP-40C-62D-C14B2C3C-CUSTODIAN-ASSURANCE.md) exercises the provider identity and MFA step. Connecting its evidence to the database attestation is a separate integration step.
