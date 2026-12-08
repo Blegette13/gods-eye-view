@@ -1,6 +1,6 @@
 # Step 40C-62D-C14B2C3A — First Reviewer Bootstrap Ceremony: Non-Authorizing Review Gate
 
-**December 7, 2026.** At `ecb779f` on Linux with Node 24.22.3, all 28 focused tests and all 1,745 land tests passed with zero failures or skips. Vite 6.4.5 built 250 modules with the documented 2 GiB heap setting. The Windows operator check below is pending. This stage reviews a proposed first-administrator setup and grants no account permissions.
+**December 7, 2026.** At `ecb779f` on Linux with Node 24.22.3, all 28 focused tests and all 1,745 land tests passed with zero failures or skips. Vite 6.4.5 built 250 modules with the documented 2 GiB heap setting. Windows screenshots at `b0dc946` confirm **29/29** focused checks (28 review tests and the browser module boundary), **1,745/1,745** land tests with zero failures or skips, and a Vite build of 250 modules in **12.37 seconds**. This stage reviews a proposed first-administrator setup and grants no account permissions.
 
 ## Verified foundation
 
@@ -58,5 +58,7 @@ On Windows, expect **28 focused tests**, **1,745 complete land tests**, and a su
 **No Docker commands, migrations, JWTs, roles, credentials or real administrator invitations are needed for C14B2C3A.** Never execute the existing owner-only SQL against persistent `ldos_auth_dev`, disclose DPAPI/Supabase secrets, reuse a disposable synthetic role as a live admin, or bypass the independent reviewer trust boundary.
 
 ## Next checkpoint — C14B2C3B
+
+The [disposable first-reviewer proof](STEP-40C-62D-C14B2C3B-DISPOSABLE-FIRST-REVIEWER.md) exercises the approval and recovery transaction with independently authenticated test logins.
 
 Before any persistent changes, implement an independently authenticated operator evidence service and a separately reviewed *disposable-only* bootstrap authority transaction. Demonstrate that no single reviewer, client-submitted metadata or leaked service credential can manufacture authorization; prove independent custody, short-lived single-use operation, frozen full audit, SQL privilege isolation and recovery/role revocation. Use real PostgreSQL 17 isolation tests under non-superuser principals only after proving who can authorize them. The old account reader and the God’s Eye View/Cesium 2.4-km Free Explorer, Travis County parcel layers, TCEQ and county GIS permissions remain unchanged.

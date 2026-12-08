@@ -85,3 +85,7 @@ Operator screenshot: **1,717/1,717 full land regression PASS**, **real isolated 
 ## C14B2C3A source-only first administrator bootstrap checkpoint (November 19, 2026)
 
 Screenshot-verified C14B2C2B foundation: **1,717/1,717 land tests**, isolated PG17 synthetic review issuance/mandatory audit rollback PASS, and Vite PASS (~5.17s). New C14B2C3A staged design includes a pure, unrouted, **non-authorizing** first-reviewer review proposal and **28** source tests, all passing a local isolated static assertion replay but awaiting the operator's Node run. The next full test target is **1,745**. It refuses duplicate custodians, self-review, invalid or stale witness references, browser metadata and misleading session/county/GIS claims, but its input snapshots remain **untrusted** and cannot create a real administrator. See `docs/STEP-40C-62D-C14B2C3A-FIRST-REVIEWER-BOOTSTRAP-REVIEW.md`. Persistent auth-dev, account reader, PostgreSQL roles, app sessions and GIS remain untouched.
+
+## December 7, 2026 — First reviewer verification
+
+Windows passed all 29 focused checks, 1,745 land tests and the Vite build at `b0dc946`. The [C14B2C3B PostgreSQL 17 proof](STEP-40C-62D-C14B2C3B-DISPOSABLE-FIRST-REVIEWER.md) records how two authenticated test custodians approve the first enrollment reviewer and how recovery revokes that authority.
