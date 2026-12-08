@@ -26,7 +26,7 @@ Use Window 2. This runs the custodian regressions, the existing identity checks 
 }
 ```
 
-The three files contain 33 checks. The Linux run passed all 33, all 1,761 land tests, and the Vite production build.
+At `e8769eb`, Windows PowerShell passed all 33 checks with zero failures and zero skips. The Linux run passed those 33 checks, all 1,761 land tests, and the Vite production build. Later revisions add receipt tests to the same files.
 
 ## Repeat the isolated provider exercise
 
@@ -54,4 +54,4 @@ For a hosted check, configure the approved project URL and publishable key in `L
 }
 ```
 
-The provider smoke used test accounts controlled by one harness. Organizational custody and a hosted run with designated people still need independent confirmation. The current command is read-only. The next integration must bind the verified subject, duty, session and expiry to the same database challenge and candidate, and consume that evidence once when recording the approval. The PostgreSQL fixture still authenticates its own test logins.
+The provider smoke used test accounts controlled by one harness. Organizational custody and a hosted run with designated people still need independent confirmation. This command is read-only. The [disposable receipt integration](STEP-40C-62D-C14B2C3D-REQUEST-BOUND-CUSTODIAN-APPROVALS.md) binds the provider evidence to a database challenge and consumes it once when recording the approval.

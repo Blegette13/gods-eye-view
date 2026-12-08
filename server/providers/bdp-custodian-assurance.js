@@ -1,4 +1,5 @@
 import { AuthClient } from '@supabase/auth-js';
+import { createHash } from 'node:crypto';
 import {
   readSupabaseAuthJson,
   resolveSupabaseAuthConfig,
@@ -14,7 +15,7 @@ const FACTOR_TYPES = new Map([
   ['mfa/webauthn', 'webauthn'],
 ]);
 
-function isId(value) {
+export function isCustodianUuid(value) {
   return typeof value === 'string' && UUID.test(value) && value !== '00000000-0000-0000-0000-000000000000';
 }
 
@@ -71,7 +72,7 @@ function clientForToken({ baseUrl, publishableKey, fetchImpl }, token, signal) {
 function eligibleClaims(claims, issuer, now) {
   return claims && claims.iss === issuer && authenticatedAudience(claims.aud) &&
     claims.role === 'authenticated' && claims.is_anonymous === false && claims.aal === 'aal2' &&
-    isId(claims.sub) && isId(claims.session_id) && Array.isArray(claims.amr) &&
+    isCustodianUuid(claims.sub) && isCustodianUuid(claims.session_id) && Array.isArray(claims.amr) &&
     seconds(claims.iat) && claims.iat <= now && seconds(claims.exp) && claims.exp > now &&
     (claims.nbf === undefined || (seconds(claims.nbf) && claims.nbf <= now));
 }
@@ -93,10 +94,10 @@ function recentMfa(claims, user, now) {
 }
 
 /** The caller owns the roster and candidate. The person being checked supplies only their access token. */
-export function createCustodianAssuranceCheck(config, { securitySubject, operationsSubject, candidateSubject }) {
+export function createCustodianEvidenceVerifier(config, { securitySubject, operationsSubject, candidateSubject }) {
   const provider = resolveSupabaseAuthConfig(config);
   const people = [securitySubject, operationsSubject, candidateSubject];
-  if (!people.every(isId) || new Set(people).size !== 3) {
+  if (!people.every(isCustodianUuid) || new Set(people).size !== 3) {
     throw new TypeError('Two distinct custodians and a separate reviewer candidate are required');
   }
   const duties = new Map([[securitySubject, 'security'], [operationsSubject, 'operations']]);
@@ -117,9 +118,22 @@ export function createCustodianAssuranceCheck(config, { securitySubject, operati
       if (live.error || signal.aborted || !eligibleClaims(data.claims, issuer, now)) return null;
       const mfa = recentMfa(data.claims, live.data?.user, now);
       if (!mfa) return null;
-      return Object.freeze({ duty, ...mfa, expiresAt: Math.min(data.claims.exp, mfa.verifiedAt + FRESH_SECONDS) });
+      const sessionDigest = createHash('sha256')
+        .update('land-os:first-reviewer:session\0' + issuer + '\0' + data.claims.session_id).digest('hex');
+      return Object.freeze({ issuer, subject: data.claims.sub, sessionDigest, duty, ...mfa,
+        expiresAt: Math.min(data.claims.exp, mfa.verifiedAt + FRESH_SECONDS) });
     } catch {
       return null;
     }
+  };
+}
+
+export function createCustodianAssuranceCheck(config, roster) {
+  const verify = createCustodianEvidenceVerifier(config, roster);
+  return async token => {
+    const evidence = await verify(token);
+    if (!evidence) return null;
+    const { duty, factorType, verifiedAt, expiresAt } = evidence;
+    return Object.freeze({ duty, factorType, verifiedAt, expiresAt });
   };
 }

@@ -4,9 +4,10 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { runCustodianAssuranceCheck } from './custodian-assurance-check.mjs';
 
 async function freeLoopbackPort() {
@@ -36,7 +37,7 @@ function authenticatorCode(secret) {
   return String(value % 1_000_000).padStart(6, '0');
 }
 
-async function exerciseProvider(origin, issuer, signal) {
+async function exerciseProvider(origin, issuer, signal, exerciseReceipts, database) {
   async function request(path, method, body, token) {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -71,26 +72,45 @@ async function exerciseProvider(origin, issuer, signal) {
   const check = token => runCustodianAssuranceCheck({
     args: ['--dev-only', '--stdin-token'], env, stream: Readable.from([token + '\n']), fetchImpl,
   });
-  for (const [person, token] of sessions) {
-    await assert.rejects(check(token), /assurance check did not pass/);
-    const factor = await request('/factors', 'POST', { factor_type: 'totp' }, token);
-    const path = '/factors/' + factor.id;
-    const challenge = await request(path + '/challenge', 'POST', {}, token);
-    const session = await request(path + '/verify', 'POST', {
-      challenge_id: challenge.id, code: authenticatorCode(factor.totp.secret),
-    }, token);
-    if (person === 'candidate') {
-      await assert.rejects(check(session.access_token), /assurance check did not pass/);
-    } else {
-      assert.equal(await check(session.access_token),
-        'PASS C14B2C3C: ' + person + ' custodian identity and recent MFA verified. Read-only check.');
-      await request(path, 'DELETE', undefined, session.access_token);
-      await assert.rejects(check(session.access_token), /assurance check did not pass/);
+  const enrolled = [];
+  async function completeMfa() {
+    const tokens = new Map();
+    for (const [person, token] of sessions) {
+      await assert.rejects(check(token), /assurance check did not pass/);
+      const factor = await request('/factors', 'POST', { factor_type: 'totp' }, token);
+      const path = '/factors/' + factor.id;
+      const challenge = await request(path + '/challenge', 'POST', {}, token);
+      const session = await request(path + '/verify', 'POST', {
+        challenge_id: challenge.id, code: authenticatorCode(factor.totp.secret),
+      }, token);
+      tokens.set(person, session.access_token);
+      if (person === 'candidate') {
+        await assert.rejects(check(session.access_token), /assurance check did not pass/);
+      } else {
+        assert.equal(await check(session.access_token),
+          'PASS C14B2C3C: ' + person + ' custodian identity and recent MFA verified. Read-only check.');
+        enrolled.push({ path, token: session.access_token });
+      }
     }
+    return tokens;
+  }
+  if (exerciseReceipts) {
+    await exerciseReceipts({
+      database, issuer, passwordTokens: sessions, completeMfa,
+      provider: { projectUrl: env.LDOS_SUPABASE_DEV_URL, publishableKey: env.LDOS_SUPABASE_DEV_PUBLISHABLE_KEY, fetchImpl },
+      roster: { securitySubject: env.LDOS_BOOTSTRAP_SECURITY_SUBJECT, operationsSubject: env.LDOS_BOOTSTRAP_OPERATIONS_SUBJECT,
+        candidateSubject: env.LDOS_BOOTSTRAP_CANDIDATE_SUBJECT },
+    });
+  } else {
+    await completeMfa();
+  }
+  for (const { path, token } of enrolled) {
+    await request(path, 'DELETE', undefined, token);
+    await assert.rejects(check(token), /assurance check did not pass/);
   }
 }
 
-async function run([flag, authBinary, migrationsPath, ...extra]) {
+export async function runDisposableCustodianProvider([flag, authBinary, migrationsPath, ...extra], exerciseReceipts) {
   if (flag !== '--disposable-only' || !isAbsolute(authBinary || '') ||
       !isAbsolute(migrationsPath || '') || extra.length || !existsSync(authBinary) ||
       !existsSync(join(migrationsPath, '00_init_auth_schema.up.sql'))) {
@@ -152,7 +172,8 @@ async function run([flag, authBinary, migrationsPath, ...extra]) {
       await delay(100);
     }
     if (!ready) throw new Error('The disposable Auth server did not publish its expected issuer');
-    await exerciseProvider(origin, issuer, controller.signal);
+    await exerciseProvider(origin, issuer, controller.signal, exerciseReceipts,
+      { host: '127.0.0.1', port: dbPort, user: 'postgres', password: pgPassword });
   } finally {
     if (auth?.pid && auth.exitCode === null && auth.signalCode === null) {
       const deadline = setTimeout(() => auth.kill('SIGKILL'), 5000);
@@ -167,7 +188,9 @@ async function run([flag, authBinary, migrationsPath, ...extra]) {
   }
 }
 
-run(process.argv.slice(2)).then(
-  () => console.log('PASS C14B2C3C: two custodians completed real TOTP on disposable Supabase Auth. Candidate, password-only sign-ins and removed factors were denied.'),
-  error => { console.error(error.message); process.exitCode = 1; },
-);
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  runDisposableCustodianProvider(process.argv.slice(2)).then(
+    () => console.log('PASS C14B2C3C: two custodians completed real TOTP on disposable Supabase Auth. Candidate, password-only sign-ins and removed factors were denied.'),
+    error => { console.error(error.message); process.exitCode = 1; },
+  );
+}

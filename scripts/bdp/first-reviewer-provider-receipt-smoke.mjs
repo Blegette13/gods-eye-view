@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Client, Pool } from 'pg';
+import { createFirstReviewerReceiptIssuer, createFirstReviewerAttestation } from '../../server/providers/bdp-first-reviewer-provider-receipt.js';
+import { runDisposableCustodianProvider } from './custodian-assurance-provider-smoke.mjs';
+
+const databaseName = 'ldos_c14b_disposable';
+const sqlDir = new URL('../../server/standalone/sql/', import.meta.url);
+const attestSql = 'SELECT ldos_bootstrap.attest_with_receipt($1,$2,$3,$4) AS receipt';
+const installSql = 'SELECT ldos_bootstrap.install_reviewer($1,$2,$3) AS revision';
+const argsFor = ({ challenge, candidate, issuer }) => [challenge, candidate, issuer];
+const secret = () => randomBytes(32).toString('hex');
+
+async function installFixture(admin, roster, issuer) {
+  await admin.query("SELECT set_config('ldos_fixture.provider_issuer',$1,false)," +
+    "set_config('ldos_fixture.security_subject',$2,false),set_config('ldos_fixture.operations_subject',$3,false)",
+    [issuer, roster.securitySubject, roster.operationsSubject]);
+  for (const name of ['landOsAccountAuthorityFoundation', 'landOsEnrollmentReviewDisposable',
+    'landOsEnrollmentAtomicDisposable', 'landOsReviewIssuanceAtomicDisposable',
+    'landOsFirstReviewerBootstrapDisposable', 'landOsFirstReviewerProviderReceiptsDisposable']) {
+    await admin.query(readFileSync(new URL(name + '.sql', sqlDir), 'utf8'));
+  }
+}
+
+async function raceAttestation(pool, args) {
+  const clients = [];
+  try {
+    for (let i = 0; i < 2; i++) {
+      const client = await pool.connect();
+      clients.push(client);
+      await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+      await client.query('SELECT pg_current_snapshot()');
+    }
+    const outcomes = await Promise.all(clients.map(async client => {
+      try {
+        await client.query(attestSql, args);
+        await client.query('COMMIT');
+        return 'committed';
+      } catch (error) {
+        await client.query('ROLLBACK');
+        return error.code;
+      }
+    }));
+    assert.equal(outcomes.filter(v => v === 'committed').length, 1);
+    assert.ok(outcomes.some(v => ['23505','40001','42501'].includes(v)));
+  } finally {
+    for (const client of clients) client.release(true);
+  }
+}
+
+// Exercise expiry with a deliberately short provider deadline while the
+// request itself is still open. The main approvals below use real Auth tokens.
+async function proveExpiry(admin, pools, roster, ceremony, pending) {
+  const args = argsFor(ceremony);
+  const issue = 'SELECT ldos_bootstrap.issue_provider_receipt($1,$2,$3,$4,$5,$6,\'totp\',' +
+    'date_trunc(\'second\',clock_timestamp()),$7::timestamptz) AS receipt';
+  const deadline = (await admin.query("SELECT clock_timestamp() + interval '5 seconds' AS deadline")).rows[0].deadline;
+  for (const duty of ['security', 'operations']) {
+    const subject = duty === 'security' ? roster.securitySubject : roster.operationsSubject;
+    const row = (await pools.provider.query(issue, [...args, subject, duty, secret(), deadline])).rows[0];
+    assert.equal(await createFirstReviewerAttestation(ceremony, pools[duty])(row.receipt), row.receipt);
+  }
+  const pendingArgs = argsFor(pending);
+  const pendingReceipt = (await pools.provider.query(issue,
+    [...pendingArgs, roster.securitySubject, 'security', secret(), deadline])).rows[0].receipt;
+  const db = await pools.executor.connect();
+  let custodian;
+  try {
+    custodian = await pools.security.connect();
+    await db.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+    assert.equal((await db.query(installSql, args)).rows[0].revision, '1');
+    await custodian.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+    await custodian.query(attestSql, [...pendingArgs, pendingReceipt]);
+    await admin.query('SELECT pg_sleep(greatest(0, extract(epoch FROM $1::timestamptz-clock_timestamp())))', [deadline]);
+    await assert.rejects(db.query('COMMIT'), { code: '42501' });
+    await assert.rejects(custodian.query('COMMIT'), { code: '42501' });
+  } finally {
+    db.release(true);
+    custodian?.release(true);
+  }
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_bootstrap.attestations WHERE receipt_id=$1',
+    [pendingReceipt])).rows[0].n, 0);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_bootstrap.decisions')).rows[0].n, 0);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.enrollment_reviewer_authorities')).rows[0].n, 0);
+}
+
+async function exerciseReceipts({ database, issuer, provider, roster, passwordTokens, completeMfa }) {
+  const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
+  const setup = new Client(connection);
+  await setup.connect();
+  try { await setup.query('CREATE DATABASE ldos_c14b_disposable'); }
+  finally { await setup.end(); }
+  const admin = new Client({ ...connection, database: databaseName });
+  const pools = {};
+  await admin.connect();
+  try {
+    await installFixture(admin, roster, issuer);
+    for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
+      operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
+      const password = secret();
+      // Both the role name and the random hex password are fixture-owned.
+      await admin.query("ALTER ROLE " + user + " PASSWORD '" + password + "'");
+      pools[name] = new Pool({ ...connection, database: databaseName, user, password, max: 3,
+        options: '-c default_transaction_isolation=serializable -c statement_timeout=12000' });
+    }
+    async function openRequest(candidate) {
+      const result = await admin.query("INSERT INTO ldos_bootstrap.ceremonies(candidate,issuer,expires_at) " +
+        "VALUES ($1,$2,clock_timestamp()+interval '10 minutes') RETURNING challenge,candidate,issuer", [candidate, issuer]);
+      return result.rows[0];
+    }
+    const request = await openRequest(roster.candidateSubject);
+    const alternate = await openRequest(randomUUID());
+    const expiryRequest = await openRequest(roster.candidateSubject);
+    const pending = await openRequest(roster.candidateSubject);
+    // Auth records MFA to whole seconds. Wait for the first full second after all requests opened.
+    await admin.query("SELECT pg_sleep(greatest(0,extract(epoch FROM date_trunc('second',max(opened_at))" +
+      "+interval '1 second'-clock_timestamp()))) FROM ldos_bootstrap.ceremonies");
+    await proveExpiry(admin, pools, roster, expiryRequest, pending);
+
+    const issueFor = (ceremony, pool = pools.provider) => createFirstReviewerReceiptIssuer({ provider, ...roster, ceremony, pool });
+    const issue = issueFor(request);
+    assert.equal(await issue(passwordTokens.get('security')), null);
+    const tokens = await completeMfa();
+    assert.equal(await issue(tokens.get('candidate')), null);
+    assert.equal(await issueFor(request, pools.security)(tokens.get('security')), null);
+    const [securityReceipt, retry] = await Promise.all([issue(tokens.get('security')), issue(tokens.get('security'))]);
+    assert.ok(securityReceipt);
+    assert.equal(retry, securityReceipt);
+    assert.equal(await issueFor(alternate)(tokens.get('security')), null);
+    const args = argsFor(request);
+    const consume = (ceremony, pool) => createFirstReviewerAttestation(ceremony, pool)(securityReceipt);
+    assert.equal(await consume(alternate, pools.security), null);
+    assert.equal(await consume({ ...request, candidate: alternate.candidate }, pools.security), null);
+    assert.equal(await consume({ ...request, issuer: 'https://anotherproject.supabase.co/auth/v1' }, pools.security), null);
+    assert.equal(await consume(request, pools.operations), null);
+    assert.equal(await consume(request, pools.provider), null);
+    await assert.rejects(pools.security.query('SELECT * FROM ldos_bootstrap.provider_receipts'), { code: '42501' });
+    await assert.rejects(pools.provider.query(installSql, args), { code: '42501' });
+    assert.equal((await admin.query("SELECT to_regprocedure('ldos_bootstrap.attest(uuid,uuid,text)') AS old")).rows[0].old, null);
+
+    const cancel = await pools.security.connect();
+    try {
+      await cancel.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+      await cancel.query(attestSql, [...args, securityReceipt]);
+      await cancel.query('ROLLBACK');
+    } finally { cancel.release(true); }
+    await raceAttestation(pools.security, [...args, securityReceipt]);
+    assert.equal(await consume(request, pools.security), null);
+    await assert.rejects(pools.executor.query(installSql, args), { code: '42501' });
+    const opsReceipt = await issue(tokens.get('operations'));
+    assert.ok(opsReceipt && opsReceipt !== securityReceipt);
+    assert.equal(await createFirstReviewerAttestation(request, pools.operations)(opsReceipt), opsReceipt);
+    assert.equal((await pools.executor.query(installSql, args)).rows[0].revision, '1');
+    const audit = await admin.query('SELECT a.duty,o.subject FROM ldos_bootstrap.attestations a ' +
+      'JOIN ldos_bootstrap.provider_receipts r USING(receipt_id,challenge,duty,operator_oid) ' +
+      'JOIN ldos_bootstrap.operators o ON o.role_oid=a.operator_oid WHERE a.challenge=$1 ORDER BY a.duty', [request.challenge]);
+    assert.deepEqual(audit.rows, [{ duty: 'operations', subject: roster.operationsSubject }, { duty: 'security', subject: roster.securitySubject }]);
+    assert.equal((await pools.recovery.query('SELECT ldos_bootstrap.revoke_reviewer($1,$2,$3) AS revision',args)).rows[0].revision, '2');
+    await assert.rejects(pools.executor.query(installSql, args), { code: '42501' });
+    const totals = await admin.query('SELECT (SELECT count(*)::int FROM ldos_app_auth.accounts) AS accounts,' +
+      '(SELECT count(*)::int FROM ldos_app_auth.sessions) AS sessions,(SELECT count(*)::int FROM ldos_app_auth.county_grants) AS grants');
+    assert.deepEqual(totals.rows[0], { accounts: 0, sessions: 0, grants: 0 });
+  } finally {
+    await Promise.all(Object.values(pools).map(pool => pool.end()));
+    await admin.end();
+  }
+}
+
+function dockerProof() {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const build = spawnSync('docker', ['build', '--quiet', '-'], {
+    input: readFileSync(new URL('./first-reviewer-proof.Dockerfile', import.meta.url)), encoding: 'utf8',
+    stdio: ['pipe','pipe','inherit'], windowsHide: true,
+  });
+  if (build.error) throw build.error;
+  const image = build.stdout.trim();
+  if (build.status !== 0 || !/^sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Disposable proof image build failed');
+  const mounts = ['package.json','node_modules','server','scripts/bdp'].flatMap(path =>
+    ['--mount', 'type=bind,source=' + join(root, path) + ',target=/app/' + path + ',readonly']);
+  const run = spawnSync('docker', ['run','--rm','--network=none','--read-only','--user','postgres',
+    '--tmpfs','/tmp:rw,nosuid,nodev,mode=1777', ...mounts, image], { stdio: 'inherit', windowsHide: true });
+  if (run.error) throw run.error;
+  if (run.status !== 0) throw new Error('Disposable provider and database proof failed');
+}
+
+export async function runFirstReviewerProviderProof(args) {
+  if (args.length === 1 && args[0] === '--disposable-only') return dockerProof();
+  if (args.length !== 4 || args[0] !== '--disposable-only' || args[1] !== '--native') {
+    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations]');
+  }
+  await runDisposableCustodianProvider([args[0], args[2], args[3]], exerciseReceipts);
+  console.log('PASS C14B2C3D: two MFA approvals bound to one reviewer request. Concurrent replay, rollback, expiry and revocation verified.');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  runFirstReviewerProviderProof(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+}

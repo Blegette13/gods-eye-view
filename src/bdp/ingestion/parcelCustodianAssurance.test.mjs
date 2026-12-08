@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { createCustodianAssuranceCheck } from '../../../server/providers/bdp-custodian-assurance.js';
+import { createFirstReviewerReceiptIssuer, createFirstReviewerAttestation } from '../../../server/providers/bdp-first-reviewer-provider-receipt.js';
 import { runCustodianAssuranceCheck } from '../../../scripts/bdp/custodian-assurance-check.mjs';
 
 const roster = Object.freeze({
@@ -186,4 +187,66 @@ test('the operator command accepts one piped token and prints only a redacted ve
   await assert.rejects(run(f.token, { env: { ...options.env, LDOS_BOOTSTRAP_CANDIDATE_SUBJECT: '' } }));
   await assert.rejects(run('x'.repeat(8200)));
   await assert.rejects(run(f.token + '\n' + f.token));
+});
+
+test('the verifier binds database parameters to the fixed request and verified provider session', async () => {
+  const f = fixture();
+  const ceremony = { challenge: randomUUID(), candidate: roster.candidateSubject, issuer: f.body.iss };
+  const bound = { ...ceremony };
+  const receipt = randomUUID();
+  const calls = [];
+  const pool = { async query(sql, values) { calls.push({ sql, values }); return { rows: [{ receipt }] }; } };
+  const issue = createFirstReviewerReceiptIssuer({ provider: f.config, ...roster, ceremony, pool });
+  ceremony.challenge = randomUUID();
+  assert.equal(await issue(f.token), receipt);
+  assert.match(calls[0].sql, /issue_provider_receipt\(\$1::uuid/);
+  const digest = createHash('sha256').update('land-os:first-reviewer:session\0' + bound.issuer + '\0' + f.body.session_id).digest('hex');
+  assert.deepEqual(calls[0].values, [bound.challenge, bound.candidate, bound.issuer, roster.securitySubject,
+    'security', digest, 'totp', new Date((f.now - 20) * 1000), new Date((f.now + 600) * 1000)]);
+  assert.ok(!JSON.stringify(calls).includes(f.token) && !JSON.stringify(calls).includes(f.body.session_id));
+});
+
+test('unverified, candidate and wrong-project sessions never reach the receipt writer', async () => {
+  let calls = 0;
+  const pool = { async query() { calls++; } };
+  for (const options of [{ claims: { aal: 'aal1' } }, { subject: roster.candidateSubject }, {}]) {
+    const f = fixture(options);
+    const ceremony = { challenge: randomUUID(), candidate: roster.candidateSubject,
+      issuer: Object.keys(options).length ? f.body.iss : 'https://anotherproject.supabase.co/auth/v1' };
+    assert.equal(await createFirstReviewerReceiptIssuer({ provider: f.config, ...roster, ceremony, pool })(f.token), null);
+  }
+  assert.equal(calls, 0);
+});
+
+test('the custodian submits a receipt handle with a server-bound challenge and candidate', async () => {
+  const ceremony = { challenge: randomUUID(), candidate: randomUUID(), issuer: 'https://testproject.supabase.co/auth/v1' };
+  const receipt = randomUUID();
+  const calls = [];
+  const pool = { async query(sql, values) { calls.push({ sql, values }); return { rows: [{ receipt }] }; } };
+  const attest = createFirstReviewerAttestation(ceremony, pool);
+  assert.equal(await attest({ receipt, duty: 'operations' }), null);
+  assert.equal(await attest('00000000-0000-0000-0000-000000000000'), null);
+  assert.equal(calls.length, 0);
+  assert.equal(await attest(receipt), receipt);
+  assert.match(calls[0].sql, /attest_with_receipt\(\$1::uuid/);
+  assert.deepEqual(calls[0].values, [ceremony.challenge, ceremony.candidate, ceremony.issuer, receipt]);
+  assert.throws(() => createFirstReviewerAttestation({ ...ceremony, challenge: '' }, pool), TypeError);
+  const mismatched = { async query() { return { rows: [{ receipt: randomUUID() }] }; } };
+  assert.equal(await createFirstReviewerAttestation(ceremony, mismatched)(receipt), null);
+});
+
+test('a serialization retry uses the same receipt and a durable duplicate does not record another approval', async () => {
+  const ceremony = { challenge: randomUUID(), candidate: randomUUID(), issuer: 'https://testproject.supabase.co/auth/v1' };
+  const receipt = randomUUID();
+  for (const [sqlState, expectedCount, expectedResult] of [['40001', 2, receipt], ['23505', 1, null], ['42501', 1, null]]) {
+    const attempts = [];
+    const pool = { async query(sql, values) {
+      attempts.push(values);
+      if (attempts.length === 1) throw Object.assign(new Error('Fixture database rejection'), { code: sqlState });
+      return { rows: [{ receipt }] };
+    } };
+    assert.equal(await createFirstReviewerAttestation(ceremony, pool)(receipt), expectedResult);
+    assert.equal(attempts.length, expectedCount);
+    if (attempts.length === 2) assert.deepEqual(attempts[0], attempts[1]);
+  }
 });

@@ -32,6 +32,14 @@ CREATE ROLE ldos_bootstrap_recovery LOGIN NOINHERIT;
 
 CREATE SCHEMA ldos_bootstrap;
 REVOKE ALL ON SCHEMA ldos_bootstrap FROM PUBLIC;
+-- Only the fresh-cluster installer reads these settings. Later connections
+-- use the immutable rows, even if they have different session settings.
+CREATE TABLE ldos_bootstrap.project (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  issuer text NOT NULL UNIQUE CHECK (issuer ~ '^https://[a-z0-9]{8,40}\.supabase\.co/auth/v1$')
+);
+INSERT INTO ldos_bootstrap.project (issuer) VALUES (coalesce(
+  nullif(current_setting('ldos_fixture.provider_issuer', true), ''), 'https://abcdefghijabcdefghij.supabase.co/auth/v1'));
 CREATE TABLE ldos_bootstrap.operators (
   role_oid oid PRIMARY KEY,
   login_name name NOT NULL UNIQUE,
@@ -40,8 +48,10 @@ CREATE TABLE ldos_bootstrap.operators (
   UNIQUE (role_oid, duty)
 );
 INSERT INTO ldos_bootstrap.operators VALUES
-  ('ldos_bootstrap_security'::regrole, 'ldos_bootstrap_security', 'security', '22222222-2222-4222-8222-222222222222'),
-  ('ldos_bootstrap_operations'::regrole, 'ldos_bootstrap_operations', 'operations', '33333333-3333-4333-8333-333333333333'),
+  ('ldos_bootstrap_security'::regrole, 'ldos_bootstrap_security', 'security',
+    coalesce(nullif(current_setting('ldos_fixture.security_subject', true), '')::uuid, '22222222-2222-4222-8222-222222222222')),
+  ('ldos_bootstrap_operations'::regrole, 'ldos_bootstrap_operations', 'operations',
+    coalesce(nullif(current_setting('ldos_fixture.operations_subject', true), '')::uuid, '33333333-3333-4333-8333-333333333333')),
   ('ldos_bootstrap_executor'::regrole, 'ldos_bootstrap_executor', 'executor', '44444444-4444-4444-8444-444444444444'),
   ('ldos_bootstrap_recovery'::regrole, 'ldos_bootstrap_recovery', 'recovery', '55555555-5555-4555-8555-555555555555');
 
@@ -49,7 +59,7 @@ INSERT INTO ldos_bootstrap.operators VALUES
 CREATE TABLE ldos_bootstrap.ceremonies (
   challenge uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   candidate uuid NOT NULL,
-  issuer text NOT NULL CHECK (issuer = 'https://abcdefghijabcdefghij.supabase.co/auth/v1'),
+  issuer text NOT NULL REFERENCES ldos_bootstrap.project (issuer),
   opened_at timestamptz NOT NULL DEFAULT statement_timestamp(),
   expires_at timestamptz NOT NULL,
   CHECK (expires_at > opened_at AND expires_at <= opened_at + interval '15 minutes')
@@ -76,6 +86,8 @@ CREATE TABLE ldos_bootstrap.decisions (
   FOREIGN KEY (operator_oid, duty) REFERENCES ldos_bootstrap.operators (role_oid, duty)
 );
 
+CREATE TRIGGER immutable_project BEFORE UPDATE OR DELETE OR TRUNCATE ON ldos_bootstrap.project
+  FOR EACH STATEMENT EXECUTE FUNCTION ldos_app_auth.guard_enrollment_audit();
 CREATE TRIGGER immutable_operator_binding BEFORE UPDATE OR DELETE OR TRUNCATE ON ldos_bootstrap.operators
   FOR EACH STATEMENT EXECUTE FUNCTION ldos_app_auth.guard_enrollment_audit();
 CREATE TRIGGER immutable_ceremony BEFORE UPDATE OR DELETE OR TRUNCATE ON ldos_bootstrap.ceremonies
