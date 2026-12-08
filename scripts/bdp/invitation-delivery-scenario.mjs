@@ -167,6 +167,7 @@ export async function exerciseInvitationDelivery(
   },
   owner,
   activationProof,
+  afterActivation,
 ) {
   const [sponsor, first, outsider] = await Promise.all([
     createTestUser(),
@@ -449,6 +450,19 @@ export async function exerciseInvitationDelivery(
         nextReviewerCode,
         activation,
         activationConfig,
+        afterActivation:
+          afterActivation &&
+          ((members) =>
+            afterActivation({
+              ...members,
+              admin,
+              pools,
+              provider,
+              authOrigin,
+              inbox,
+              activation,
+              enrollAuthenticator,
+            })),
         issue: restartedIssuer,
         inbox,
         createTestUser,

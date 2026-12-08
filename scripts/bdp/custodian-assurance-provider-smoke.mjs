@@ -45,7 +45,11 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
       method, headers, body: JSON.stringify(body), redirect: 'error',
       signal: AbortSignal.any([signal, requestSignal, AbortSignal.timeout(5000)]),
     });
-    if (!reply.ok) throw new Error('Fixture Auth request failed (' + reply.status + ')');
+    if (!reply.ok) {
+      const errorCode = (await reply.json().catch(() => ({}))).error_code;
+      const detail = typeof errorCode === 'string' && /^[a-z_]{1,64}$/.test(errorCode) ? ', ' + errorCode : '';
+      throw new Error('Fixture Auth request failed (' + reply.status + detail + ')');
+    }
     return method === 'DELETE' ? reply.body?.cancel() : reply.json();
   }
 
@@ -67,7 +71,7 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
     return { data: { user }, error: null };
   }
   async function enrollAuthenticator(initialToken) {
-    const factor = await request('/factors', 'POST', { factor_type: 'totp' }, initialToken);
+    const factor = await request('/factors', 'POST', { factor_type: 'totp', friendly_name: 'Fixture '+randomBytes(6).toString('hex') }, initialToken);
     const path = '/factors/' + factor.id;
     let token = initialToken;
     let lastCounter = 0;

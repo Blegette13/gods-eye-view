@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pilot workspace · Land Development Operating System</title>
+    <link rel="stylesheet" href="/pilot/inbox.css" />
+    <script type="module" src="/pilot/workspace.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mast">
+        <span>Land Development Operating System</span><span class="region">Texas pilot</span>
+      </div>
+    </header>
+    <main>
+      <h1>Pilot workspace</h1>
+      <section id="login" hidden>
+        <h2>Sign in to your workspace</h2>
+        <form id="login-form" method="post" action="/pilot/workspace">
+          <label>Email address<input id="email" type="email" autocomplete="username" required /></label>
+          <label
+            >Password<input id="password" type="password" autocomplete="current-password" required
+          /></label>
+          <button type="submit">Continue</button>
+        </form>
+      </section>
+      <section id="member" hidden>
+        <div class="actions">
+          <h2>Your pilot account</h2>
+          <button id="logout" class="secondary">Sign out</button>
+        </div>
+        <dl class="member-details">
+          <dt>County assignments</dt>
+          <dd id="assigned"></dd>
+          <dt>Application reference</dt>
+          <dd id="reference"></dd>
+          <dt>Session expires</dt>
+          <dd id="expires"></dd>
+        </dl>
+        <button id="refresh" class="secondary">Refresh status</button>
+      </section>
+      <p id="status" role="status" aria-live="polite">Checking your session…</p>
+      <button type="button" id="retry" hidden>Check session again</button>
+      <p><a href="/pilot/invitations">Your invitations</a></p>
+      <noscript>Enable JavaScript to sign in.</noscript>
+    </main>
+  </body>
+</html>

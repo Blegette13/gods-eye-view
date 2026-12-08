@@ -324,5 +324,6 @@ export async function exercisePilotActivation(context) {
     assert.deepEqual(await state(admin, secondRequest), suspended);
     assert.equal((await inbox.list(second.token)).invitations[0].applicationStatus, 'awaiting_activation');
     assert.equal((await inbox.list(first.token)).invitations[0].applicationStatus, 'active');
+    if (context.afterActivation) await context.afterActivation({ first, second, outsider, request });
   };
 }

@@ -55,7 +55,7 @@ export function validSupabaseAccessToken(value) {
   return typeof value === 'string' && value.length <= MAX_TOKEN_BYTES
     && value.length >= 32 && JWT.test(value);
 }
-function validUser(value) {
+export function confirmedSupabaseSubject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (typeof value.id !== 'string' || !UUID.test(value.id)
     || value.role !== 'authenticated' || value.is_anonymous !== false) return null;
@@ -131,7 +131,7 @@ export function createUnroutedSupabaseAuthVerifier(config) {
           signal:combined,
         });
         if (combined.aborted) return null;
-        const subject = validUser(await readSupabaseAuthJson(response,combined));
+        const subject = confirmedSupabaseSubject(await readSupabaseAuthJson(response,combined));
         if (!subject || combined.aborted) return null;
         return Object.freeze({
           provider:'supabase',

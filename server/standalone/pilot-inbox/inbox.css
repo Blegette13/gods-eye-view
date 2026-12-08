@@ -143,3 +143,35 @@ li small {
 #selected {
   overflow-wrap: anywhere;
 }
+
+.member-details dd {
+  margin: 0.25rem 0 1rem;
+  overflow-wrap: anywhere;
+}
+.member-details dt {
+  font-weight: 600;
+}
+li a {
+  display: inline-block;
+  margin-top: 0.8rem;
+}
+main a {
+  color: #185c56;
+}
+dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 2rem));
+  border: 1px solid #acbfbb;
+  border-radius: 0.6rem;
+  padding: 1.5rem;
+  color: inherit;
+}
+dialog::backdrop {
+  background: rgb(16 36 39 / 55%);
+}
+dialog h2 {
+  margin-top: 0;
+}
+.verification-status {
+  line-height: 1.5;
+}

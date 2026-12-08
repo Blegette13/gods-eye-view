@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { createCustodianAssuranceCheck } from '../../../server/providers/bdp-custodian-assurance.js';
+import { createCustodianAssuranceCheck, createPilotMemberMfaVerifier } from '../../../server/providers/bdp-custodian-assurance.js';
 import { createFirstReviewerReceiptIssuer, createFirstReviewerAttestation } from '../../../server/providers/bdp-first-reviewer-provider-receipt.js';
 import {
   approveSuspendedEnrollment, createEnrollmentReviewEvidence, createInvitationRedemption, executeSuspendedEnrollment,
@@ -479,4 +479,20 @@ test('activation recovers a committed result and withholds success on missing ev
   const failed = activationFixture(f, { write: false });
   assert.deepEqual(await failed.service.confirm(f.token, failed.action), { status: 409 });
   assert.match(failed.calls.at(-1).sql, /completed_activation/);
+});
+
+test('pilot member assurance follows the specific pre-enrolled authenticator checked at sign-in', async () => {
+  const id = randomUUID();
+  const other = {id:randomUUID(), factor_type:'totp', status:'verified'};
+  const factor = {id, factor_type:'totp', status:'verified'};
+  const f = fixture({user:{factors:[factor, other]}});
+  const verify = createPilotMemberMfaVerifier(f.config,id);
+  assert.equal((await verify(f.token)).factorType,'totp');
+  f.userRecord.factors=[other];
+  assert.equal(await verify(f.token),null);
+  f.userRecord.factors=[{...factor,status:'unverified'}];
+  assert.equal(await verify(f.token),null);
+  f.userRecord.factors=[{...factor,factor_type:'phone'}];
+  assert.equal(await verify(f.token),null);
+  assert.throws(()=>createPilotMemberMfaVerifier(f.config,'invalid'),/enrolled authenticator/);
 });

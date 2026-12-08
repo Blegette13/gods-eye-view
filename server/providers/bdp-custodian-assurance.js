@@ -77,10 +77,11 @@ function eligibleClaims(claims, issuer, now) {
     (claims.nbf === undefined || (seconds(claims.nbf) && claims.nbf <= now));
 }
 
-function recentMfa(claims, user, now) {
+function recentMfa(claims, user, now, requiredAuthenticator) {
   if (user?.id !== claims.sub || user.role !== 'authenticated' ||
       user.is_anonymous !== false || !Array.isArray(user.factors)) return null;
-  const activeTypes = new Set(user.factors.filter(f => f?.status === 'verified').map(f => f.factor_type));
+  const activeTypes = new Set(user.factors.filter(f => f?.status === 'verified' &&
+    (!requiredAuthenticator || (f.factor_type === 'totp' && f.id === requiredAuthenticator))).map(f => f.factor_type));
   let latest = null;
   for (const entry of claims.amr) {
     const type = FACTOR_TYPES.get(entry?.method);
@@ -93,7 +94,7 @@ function recentMfa(claims, user, now) {
   return latest;
 }
 
-function createMfaVerifier(config, acceptsSubject, sessionPurpose) {
+function createMfaVerifier(config, acceptsSubject, sessionPurpose, requiredAuthenticator = null) {
   const provider = resolveSupabaseAuthConfig(config);
   const issuer = provider.baseUrl + '/auth/v1';
 
@@ -109,7 +110,7 @@ function createMfaVerifier(config, acceptsSubject, sessionPurpose) {
       const live = await client.getUser(token);
       const now = Math.floor(Date.now() / 1000);
       if (live.error || signal.aborted || !eligibleClaims(data.claims, issuer, now)) return null;
-      const mfa = recentMfa(data.claims, live.data?.user, now);
+      const mfa = recentMfa(data.claims, live.data?.user, now, requiredAuthenticator);
       if (!mfa) return null;
       const sessionDigest = createHash('sha256')
         .update(sessionPurpose + '\0' + issuer + '\0' + data.claims.session_id).digest('hex');
@@ -139,6 +140,11 @@ export function createCustodianEvidenceVerifier(config, { securitySubject, opera
 export function createEnrollmentReviewerVerifier(config, reviewerSubject) {
   if (!isCustodianUuid(reviewerSubject)) throw new TypeError('A fixed enrollment reviewer is required');
   return createMfaVerifier(config, subject => subject === reviewerSubject, 'land-os:enrollment-review:session');
+}
+
+export function createPilotMemberMfaVerifier(config, authenticatorId) {
+  if (!isCustodianUuid(authenticatorId)) throw new TypeError('An enrolled authenticator is required');
+  return createMfaVerifier(config, null, 'land-os:pilot-member:session', authenticatorId);
 }
 
 /** The pilot sponsor roster is read from the private database for each action. */

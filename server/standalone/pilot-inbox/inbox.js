@@ -50,7 +50,7 @@ const applicationCopy = new Map([
   ['withdrawn', ['Application withdrawn', 'Contact your invitation sponsor for more information.']],
 ]);
 
-function row(invitation) {
+function row(invitation, workspaceAvailable) {
   const item = document.createElement('li');
   const title = document.createElement('strong');
   const detail = document.createElement('p');
@@ -68,6 +68,23 @@ function row(invitation) {
     const reference = document.createElement('small');
     reference.textContent = 'Application reference ' + invitation.requestId;
     item.append(reference);
+  }
+  if (workspaceAvailable && invitation.applicationStatus === 'active') {
+    const link = document.createElement('a');
+    link.href = '/pilot/workspace';
+    link.textContent = 'Open pilot workspace';
+    link.onclick = async (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      const memberToken = token;
+      try {
+        const { enterWorkspace } = await import('./workspace-access.js');
+        if (token === memberToken && memberToken) await enterWorkspace(memberToken);
+      } catch {
+        status('Unable to open the workspace. Try again.');
+      }
+    };
+    item.append(link);
   }
   if (pending) {
     const apply = document.createElement('button');
@@ -115,7 +132,7 @@ async function load(append, message = '') {
     if (current !== generation || request !== sequence) return;
     const items = byId('items');
     if (!append) items.replaceChildren();
-    items.append(...data.invitations.map(row));
+    items.append(...data.invitations.map((entry) => row(entry, data.workspaceAvailable === true)));
     next = data.next;
     byId('more').hidden = !next;
     status(message || (items.children.length ? '' : 'You have no invitations.'));

@@ -1,3 +1,4 @@
+import { serveWorkspace } from './pilot-workspace-http.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { validSupabaseAccessToken } from '../providers/bdp-supabase-auth-user-verifier.js';
@@ -6,6 +7,9 @@ import { isCustodianUuid } from '../providers/bdp-custodian-assurance.js';
 const resources = new Map(
   [
     ['/pilot/invitations', ['index.html', 'text/html; charset=utf-8']],
+    ['/pilot/workspace', ['workspace.html', 'text/html; charset=utf-8']],
+    ['/pilot/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']],
+    ['/pilot/workspace-access.js', ['workspace-access.js', 'text/javascript; charset=utf-8']],
     ['/pilot/auth.js', ['auth.js', 'text/javascript; charset=utf-8']],
     ['/pilot/activation', ['activation.html', 'text/html; charset=utf-8']],
     ['/pilot/activation.js', ['activation.js', 'text/javascript; charset=utf-8']],
@@ -20,6 +24,7 @@ const resources = new Map(
 export async function startDisposableInvitationInbox({
   inbox,
   activation,
+  workspace,
   authOrigin,
   publishableKey,
   port = 0,
@@ -52,14 +57,18 @@ export async function startDisposableInvitationInbox({
           "; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
       );
       try {
+        if (!req.url.startsWith('/') || req.socket.remoteAddress !== '127.0.0.1' || req.headers.host !== host)
+          return json(404);
+        if (req.url.startsWith('/api/pilot/workspace')) {
+          if (!workspace) return json(404);
+          return await serveWorkspace(req, res, origin, workspace, json);
+        }
         if (
-          !req.url.startsWith('/') ||
-          req.socket.remoteAddress !== '127.0.0.1' ||
-          req.headers.host !== host ||
           req.headers['transfer-encoding'] ||
           (req.headers['content-length'] && req.headers['content-length'] !== '0')
         )
           return json(404);
+        if (!workspace && req.url.startsWith('/pilot/workspace')) return json(404);
         if (!activation && (req.url === '/pilot/activation' || req.url === '/pilot/activation.js'))
           return json(404);
         const resource = resources.get(req.url);
@@ -105,7 +114,10 @@ export async function startDisposableInvitationInbox({
         const { status, ...body } = list
           ? await inbox.list(token, url.searchParams.get('before'))
           : await inbox.accept(token, accept[1]);
-        return json(status, body);
+        return json(
+          status,
+          list && workspace && status === 200 ? { ...body, workspaceAvailable: true } : body,
+        );
       } catch {
         if (!res.headersSent) json(503);
         else res.end();

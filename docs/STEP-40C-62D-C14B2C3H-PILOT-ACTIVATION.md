@@ -33,3 +33,5 @@ With Docker Desktop running, paste the following into PowerShell Window 2. The i
 The result starts with `PASS C14B2C3H`. One temporary applicant becomes active at revision 2. A second applicant stays suspended at revision 1 after the reviewer loses authority. The proof also checks rollback after an audit failure, an approval that expires before commit, activation after the original invitation expires, and repeated confirmations. A native Linux fixture can additionally drive both the applicant and reviewer forms by setting `LDOS_FIXTURE_CHROMIUM` to an absolute Chromium executable path and supplying the Auth binary and migrations with `--native`.
 
 The pages, roles, accounts and delivery services in this exercise use an isolated development environment. A live rollout still needs the hosted inbox, verified sender, persistent database setup, separate service credentials and operational reviewer setup.
+
+Windows PowerShell and Docker passed at `082b35a`. The reviewer activated one applicant with fresh MFA. Revocation prevented activation of the second applicant. The database contained zero application sessions and zero county grants.
