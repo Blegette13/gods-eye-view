@@ -117,7 +117,7 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
   }
   if (exerciseReceipts) {
     await exerciseReceipts({
-      database, issuer, passwordTokens: sessions, completeMfa, createTestUser,
+      database, issuer, passwordTokens: sessions, completeMfa, createTestUser, enrollAuthenticator,
       verifyReviewer: () => reviewerAuthenticator.verify(),
       provider: { projectUrl: env.LDOS_SUPABASE_DEV_URL, publishableKey: env.LDOS_SUPABASE_DEV_PUBLISHABLE_KEY, fetchImpl },
       roster: { securitySubject: env.LDOS_BOOTSTRAP_SECURITY_SUBJECT, operationsSubject: env.LDOS_BOOTSTRAP_OPERATIONS_SUBJECT,

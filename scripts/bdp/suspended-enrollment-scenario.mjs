@@ -59,20 +59,27 @@ async function proveReviewExpiry({ admin, provider, pools, reviewer, token, requ
   assert.deepEqual(await progress(admin, request), { state: 'pending', approval: null, accounts: 0, events: ['requested'] });
 }
 
-export async function exerciseSuspendedEnrollment({
-  admin, pools, provider, issuer, roster, passwordTokens, tokens, createTestUser, verifyReviewer, raceSingleCommit,
-}) {
-  const reviewer = roster.candidateSubject;
-  const [sponsor, first, second] = await Promise.all([createTestUser(), createTestUser(), createTestUser()]);
+async function seedInvitations({ admin, issuer, reviewer, first, second, createTestUser }) {
+  const sponsor = await createTestUser();
   // The independent sponsor is seeded only after the two custodians installed the first reviewer.
   await admin.query('INSERT INTO ldos_app_auth.enrollment_reviewer_authorities ' +
     "(reviewer_subject,authority_state,authority_scope) VALUES ($1,'active','account_enrollment_review')", [sponsor.subject]);
+  return {
+    invitation: await prepareInvitation(admin, first.subject, issuer, sponsor.subject),
+    reviewerInvitation: await prepareInvitation(admin, reviewer, issuer, sponsor.subject),
+    ownInvitation: await prepareInvitation(admin, second.subject, issuer, reviewer),
+    otherInvitation: await prepareInvitation(admin, second.subject, issuer, sponsor.subject),
+  };
+}
+
+export async function exerciseSuspendedEnrollment(context, prepareInvitations = seedInvitations) {
+  const { admin, pools, provider, roster, passwordTokens, tokens, createTestUser, verifyReviewer, raceSingleCommit } = context;
+  const reviewer = roster.candidateSubject;
+  const [first, second] = await Promise.all([createTestUser(), createTestUser()]);
+  const { invitation, reviewerInvitation, ownInvitation, otherInvitation, afterRedemption } =
+    await prepareInvitations({ ...context, reviewer, first, second });
   const redeem = createInvitationRedemption(provider, pools.provider);
   const evidence = createEnrollmentReviewEvidence(provider, reviewer, pools.provider);
-  const invitation = await prepareInvitation(admin, first.subject, issuer, sponsor.subject);
-  const reviewerInvitation = await prepareInvitation(admin, reviewer, issuer, sponsor.subject);
-  const ownInvitation = await prepareInvitation(admin, second.subject, issuer, reviewer);
-  const otherInvitation = await prepareInvitation(admin, second.subject, issuer, sponsor.subject);
   assert.equal(await redeem(second.token, ...invitation), null);
   assert.equal(await redeem(first.token, invitation[0], secret()), null);
   const request = await redeem(first.token, ...invitation);
@@ -81,6 +88,7 @@ export async function exerciseSuspendedEnrollment({
   const own = await redeem(second.token, ...ownInvitation);
   assert.ok(request && other && self && own, 'provider identities must redeem their own invitations');
   assert.equal(await redeem(first.token, ...invitation), null);
+  if (afterRedemption) await afterRedemption(request, other);
   assert.equal(await evidence(passwordTokens.get('candidate'), request), null);
   assert.equal(await evidence(tokens.get('candidate'), request), null, 'the bootstrap MFA predates the enrollment request');
   assert.equal(await evidence(tokens.get('security'), request), null);

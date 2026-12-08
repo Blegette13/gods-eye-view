@@ -70,6 +70,14 @@ BEGIN
   RETURN result;
 END $$;
 
+CREATE FUNCTION ldos_enrollment.audit_redemption(id uuid, invitation ldos_app_auth.enrollment_invitations) RETURNS void
+LANGUAGE plpgsql STRICT SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO ldos_app_auth.enrollment_audit_events (event_id, request_id, subject, reviewer_subject, event_type)
+    VALUES (gen_random_uuid(), id, invitation.subject, invitation.issued_by, 'requested');
+  IF NOT FOUND THEN RAISE EXCEPTION 'Request audit required'; END IF;
+END $$;
+
 CREATE FUNCTION ldos_enrollment.redeem_invitation(id uuid, person uuid, project text, nonce_hash text) RETURNS uuid
 LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -87,9 +95,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Invitation unavailable' USING ERRCODE = '42501'; END IF;
   INSERT INTO ldos_app_auth.enrollment_requests (request_id, invite_id, subject, issuer, expires_at)
     VALUES (new_request, id, person, project, invitation.expires_at);
-  INSERT INTO ldos_app_auth.enrollment_audit_events (event_id, request_id, subject, reviewer_subject, event_type)
-    VALUES (gen_random_uuid(), new_request, person, invitation.issued_by, 'requested');
-  IF NOT FOUND THEN RAISE EXCEPTION 'Request audit required'; END IF;
+  PERFORM ldos_enrollment.audit_redemption(new_request, invitation);
   RETURN new_request;
 END $$;
 
@@ -230,6 +236,7 @@ GRANT EXECUTE ON FUNCTION ldos_enrollment.require_login(name), ldos_enrollment.r
   TO ldos_bootstrap_provider_owner, ldos_auth_review_issuer_writer, ldos_auth_enrollment_writer;
 GRANT EXECUTE ON FUNCTION ldos_enrollment.require_evidence(uuid,uuid,text) TO ldos_auth_review_issuer_writer, ldos_auth_enrollment_writer;
 
+GRANT EXECUTE ON FUNCTION ldos_enrollment.audit_redemption(uuid,ldos_app_auth.enrollment_invitations) TO ldos_bootstrap_provider_owner;
 GRANT SELECT ON ldos_bootstrap.project TO ldos_bootstrap_provider_owner;
 GRANT SELECT, UPDATE (invitation_state) ON ldos_app_auth.enrollment_invitations TO ldos_bootstrap_provider_owner;
 GRANT SELECT (subject) ON ldos_app_auth.accounts TO ldos_bootstrap_provider_owner, ldos_auth_review_issuer_writer;

@@ -105,7 +105,7 @@ function createMfaVerifier(config, acceptsSubject, sessionPurpose) {
       const { data, error } = await client.getClaims(token);
       if (error || !['ES256', 'RS256', 'HS256'].includes(data?.header?.alg) ||
           !eligibleClaims(data.claims, issuer, Math.floor(Date.now() / 1000))) return null;
-      if (!acceptsSubject(data.claims.sub)) return null;
+      if (acceptsSubject && !acceptsSubject(data.claims.sub)) return null;
       const live = await client.getUser(token);
       const now = Math.floor(Date.now() / 1000);
       if (live.error || signal.aborted || !eligibleClaims(data.claims, issuer, now)) return null;
@@ -139,6 +139,11 @@ export function createCustodianEvidenceVerifier(config, { securitySubject, opera
 export function createEnrollmentReviewerVerifier(config, reviewerSubject) {
   if (!isCustodianUuid(reviewerSubject)) throw new TypeError('A fixed enrollment reviewer is required');
   return createMfaVerifier(config, subject => subject === reviewerSubject, 'land-os:enrollment-review:session');
+}
+
+/** The pilot sponsor roster is read from the private database for each action. */
+export function createInvitationActorVerifier(config) {
+  return createMfaVerifier(config, null, 'land-os:pilot-invitation:session');
 }
 
 export function createCustodianAssuranceCheck(config, roster) {

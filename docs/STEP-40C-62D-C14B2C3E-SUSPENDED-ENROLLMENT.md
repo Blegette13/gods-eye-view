@@ -38,4 +38,6 @@ The role credentials and identities exist only inside the fixture. In deployment
 - A forced audit failure rolls back approval consumption and account creation. Two concurrent writers then attempt the same enrollment. Exactly one commits, with one account and one enrollment audit event.
 - Revoking the reviewer after a second approval was issued prevents the writer from enrolling that applicant. The existing suspended account and its audit event remain available to verify the result.
 
-The next operational question is who may issue an invitation independently of the person who reviews the request. The disposable results support that decision. Persistent development enrollment, account activation and private county access each require further work.
+Windows PowerShell and Docker passed this exercise on December 7, 2026 at `368bf0a`. The screenshot confirms one suspended enrollment, audit rollback, reviewer revocation, and zero application sessions and county grants.
+
+The owner chose direct invitations plus explicitly designated team sponsors for the pilot. The [pilot invitation exercise](STEP-40C-62D-C14B2C3F-PILOT-INVITATIONS.md) implements that choice in a fresh disposable database.

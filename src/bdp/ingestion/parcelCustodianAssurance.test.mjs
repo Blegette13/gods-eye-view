@@ -7,6 +7,7 @@ import { createFirstReviewerReceiptIssuer, createFirstReviewerAttestation } from
 import {
   approveSuspendedEnrollment, createEnrollmentReviewEvidence, createInvitationRedemption, executeSuspendedEnrollment,
 } from '../../../server/providers/bdp-suspended-enrollment.js';
+import { createPilotInvitations } from '../../../server/providers/bdp-pilot-invitations.js';
 import { runCustodianAssuranceCheck } from '../../../scripts/bdp/custodian-assurance-check.mjs';
 
 const roster = Object.freeze({
@@ -320,4 +321,73 @@ test('restricted review and account calls accept only the two bound handles and 
   assert.match(seen[1].sql, /enroll_suspended/);
   assert.deepEqual(seen.map(call => call.values), [[request, receipt], [request, receipt]]);
   assert.equal(await approveSuspendedEnrollment(poolFor(randomUUID()), request, receipt), null);
+});
+
+function sponsorPools(provider) {
+  const calls = [];
+  function pool(role) {
+    return { async query(sql, values) { calls.push({ role, sql, values }); return { rows: [{ receipt: values[0] }] }; } };
+  }
+  const config = { provider, verifierPool: pool('verifier'), managerPool: pool('manager'), issuerPool: pool('issuer') };
+  return { calls, config, service: createPilotInvitations(config) };
+}
+
+test('pilot invitation delivers the secret after both services commit and only passes its digest to either service', async () => {
+  const f = fixture();
+  const { calls, service } = sponsorPools(f.config);
+  const target = randomUUID();
+  const draft = service.prepareInvitation(target);
+  assert.deepEqual(Object.keys(draft).sort(), ['id','issue']);
+  const delivered = await draft.issue(f.token);
+  assert.equal(delivered.inviteId, draft.id);
+  assert.match(delivered.nonce, /^[0-9a-f]{64}$/);
+  const digest = createHash('sha256').update(delivered.nonce, 'ascii').digest('hex');
+  const session = createHash('sha256').update('land-os:pilot-invitation:session\0' + f.body.iss + '\0' + f.body.session_id).digest('hex');
+  assert.deepEqual(calls.map(c => c.role), ['verifier','issuer']);
+  assert.deepEqual(calls[0].values.slice(0,8), [draft.id,'invite',f.body.sub,target,f.body.iss,digest,session,'totp']);
+  assert.deepEqual(calls[1].values, [draft.id,'invite',target,digest]);
+  assert.equal(calls.some(c => c.values.includes(delivered.nonce) || c.values.includes(f.token)), false);
+  const retry = await draft.issue(f.token);
+  assert.ok(retry.inviteId === delivered.inviteId && retry.nonce === delivered.nonce);
+});
+
+test('designation and removal use the management connection and bind the provider-confirmed actor and intended teammate', async () => {
+  const f = fixture();
+  const { calls, service } = sponsorPools(f.config);
+  const target = randomUUID();
+  const add = randomUUID();
+  const remove = randomUUID();
+  assert.equal(await service.designateSponsor(f.token, target, add), add);
+  assert.equal(await service.removeSponsor(f.token, target, remove), remove);
+  assert.deepEqual(calls.map(c => c.role), ['verifier','manager','verifier','manager']);
+  assert.deepEqual(calls[0].values.slice(0,6), [add,'designate',f.body.sub,target,f.body.iss,null]);
+  assert.deepEqual(calls[3].values, [remove,'remove',target,null]);
+});
+
+test('password-only, stale and self-targeted sponsor actions never reach the database', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const f of [fixture({ claims: { aal: 'aal1' } }), fixture({ claims: { amr: [{ method: 'totp',timestamp: now-901 }] } }),
+    fixture({ user: { factors: [] } })]) {
+    const { service, calls } = sponsorPools(f.config);
+    assert.equal(await service.designateSponsor(f.token,randomUUID()), null);
+    assert.ok(await service.prepareInvitation(randomUUID()).issue(f.token) === null);
+    assert.deepEqual(calls, []);
+  }
+  const f = fixture();
+  const { service, calls } = sponsorPools(f.config);
+  assert.equal(await service.removeSponsor(f.token,f.body.sub), null);
+  assert.throws(() => service.prepareInvitation({ subject: f.body.sub }), TypeError);
+  assert.deepEqual(calls, []);
+});
+
+test('a missing or mismatched database acknowledgment withholds the invitation secret', async () => {
+  const f = fixture();
+  const { config, calls } = sponsorPools(f.config);
+  const mismatch = { async query() { return { rows: [{ receipt: randomUUID() }] }; } };
+  const rejectedProof = createPilotInvitations({ ...config, verifierPool: mismatch });
+  assert.ok(await rejectedProof.prepareInvitation(randomUUID()).issue(f.token) === null);
+  assert.equal(calls.length, 0);
+  const rejectedWrite = createPilotInvitations({ ...config, issuerPool: mismatch });
+  assert.ok(await rejectedWrite.prepareInvitation(randomUUID()).issue(f.token) === null);
+  assert.deepEqual(calls.map(c => c.role), ['verifier']);
 });
