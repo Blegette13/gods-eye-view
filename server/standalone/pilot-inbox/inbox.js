@@ -1,3 +1,5 @@
+import { signIn, signOut } from './auth.js';
+
 const byId = (id) => document.getElementById(id);
 const status = (text) => {
   byId('status').textContent = text;
@@ -8,16 +10,6 @@ let generation = 0;
 let sequence = 0;
 const date = (value) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-async function getConfig() {
-  const response = await fetch('/pilot/config', {
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-  });
-  if (!response.ok) throw new Error('Configuration unavailable');
-  return response.json();
-}
-
 function signedOut() {
   token = next = null;
   generation++;
@@ -39,16 +31,44 @@ async function call(path, method = 'GET') {
   });
 }
 
+const applicationCopy = new Map([
+  ['awaiting_review', ['Application submitted', 'An independent reviewer will review your application.']],
+  [
+    'approved',
+    ['Review approved', 'An independent reviewer approved your application. Enrollment is pending.'],
+  ],
+  [
+    'awaiting_activation',
+    ['Awaiting activation', 'You are enrolled. A reviewer must separately activate your pilot account.'],
+  ],
+  [
+    'active',
+    ['Pilot account active', 'A reviewer completed activation. County access is managed separately.'],
+  ],
+  ['expired', ['Review expired', 'Contact your invitation sponsor about a new review.']],
+  ['declined', ['Application declined', 'Contact your invitation sponsor for more information.']],
+  ['withdrawn', ['Application withdrawn', 'Contact your invitation sponsor for more information.']],
+]);
+
 function row(invitation) {
   const item = document.createElement('li');
   const title = document.createElement('strong');
   const detail = document.createElement('p');
   const pending = invitation.state === 'pending';
-  title.textContent = pending ? 'Texas pilot invitation' : 'Application submitted';
-  detail.textContent = pending
-    ? 'Request independent review by ' + date(invitation.expiresAt) + '.'
-    : 'You submitted this invitation for independent review.';
+  const [heading, description] = pending
+    ? ['Texas pilot invitation', 'Request independent review by ' + date(invitation.expiresAt) + '.']
+    : (applicationCopy.get(invitation.applicationStatus) ?? [
+        'Status unavailable',
+        'Refresh to check your application status.',
+      ]);
+  title.textContent = heading;
+  detail.textContent = description;
   item.append(title, detail);
+  if (!pending && invitation.requestId) {
+    const reference = document.createElement('small');
+    reference.textContent = 'Application reference ' + invitation.requestId;
+    item.append(reference);
+  }
   if (pending) {
     const apply = document.createElement('button');
     apply.textContent = 'Request review';
@@ -114,20 +134,8 @@ byId('login-form').onsubmit = async (event) => {
   button.disabled = true;
   status('Signing in…');
   try {
-    const { authOrigin, publishableKey } = await getConfig();
-    const reply = await fetch(authOrigin + '/token?grant_type=password', {
-      method: 'POST',
-      credentials: 'omit',
-      redirect: 'error',
-      cache: 'no-store',
-      headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: byId('email').value, password: byId('password').value }),
-    });
+    token = await signIn(byId('email').value, byId('password').value);
     byId('password').value = '';
-    if (!reply.ok) throw new Error('Sign-in failed');
-    const session = await reply.json();
-    if (typeof session.access_token !== 'string' || !session.access_token) throw new Error('Sign-in failed');
-    token = session.access_token;
     generation++;
     byId('signin').hidden = true;
     byId('inbox').hidden = false;
@@ -148,13 +156,7 @@ byId('signout').onclick = async () => {
   byId('email').value = '';
   status('Signed out of the invitation inbox.');
   try {
-    const { authOrigin, publishableKey } = await getConfig();
-    await fetch(authOrigin + '/logout?scope=local', {
-      method: 'POST',
-      credentials: 'omit',
-      redirect: 'error',
-      headers: { apikey: publishableKey, Authorization: 'Bearer ' + previous },
-    });
+    await signOut(previous);
   } catch {
     /* Local credentials have already been cleared. */
   }

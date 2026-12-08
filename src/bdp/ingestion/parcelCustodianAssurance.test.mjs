@@ -7,6 +7,7 @@ import { createFirstReviewerReceiptIssuer, createFirstReviewerAttestation } from
 import {
   approveSuspendedEnrollment, createEnrollmentReviewEvidence, createInvitationRedemption, executeSuspendedEnrollment,
 } from '../../../server/providers/bdp-suspended-enrollment.js';
+import { createPilotActivation } from '../../../server/providers/bdp-pilot-activation.js';
 import { createPilotInvitations } from '../../../server/providers/bdp-pilot-invitations.js';
 import { runCustodianAssuranceCheck } from '../../../scripts/bdp/custodian-assurance-check.mjs';
 
@@ -390,4 +391,92 @@ test('a missing or mismatched database acknowledgment withholds the invitation s
   const rejectedWrite = createPilotInvitations({ ...config, issuerPool: mismatch });
   assert.ok(await rejectedWrite.prepareInvitation(randomUUID()).issue(f.token) === null);
   assert.deepEqual(calls.map(c => c.role), ['verifier']);
+});
+
+function activationFixture(f, { completed = false, evidence = true, write = true } = {}) {
+  const request = randomUUID(),
+    action = randomUUID(),
+    receipt = randomUUID();
+  const calls = [];
+  const pool = (name, respond) => ({
+    async query(sql, values) {
+      calls.push({ name, sql, values });
+      return { rows: [{ receipt: respond(sql, values) }] };
+    },
+  });
+  const service = createPilotActivation({
+    provider: f.config,
+    reviewerSubject: roster.candidateSubject,
+    verifierPool: pool('verifier', (sql) => {
+      if (sql.includes('open_activation')) return action;
+      if (sql.includes('completed_activation')) return completed ? action : null;
+      return evidence ? receipt : null;
+    }),
+    reviewerPool: pool('reviewer', () => receipt),
+    writerPool: pool('activation writer', () => (write ? action : null)),
+  });
+  return { request, action, receipt, calls, service };
+}
+
+test('opening an activation binds the signed-in reviewer and application without changing an account', async () => {
+  const f = fixture({ subject: roster.candidateSubject, claims: { aal: 'aal1' } });
+  const h = activationFixture(f);
+  assert.deepEqual(await h.service.open(f.token, h.request), { status: 201, action: h.action });
+  assert.deepEqual(
+    h.calls.map((c) => c.name),
+    ['verifier'],
+  );
+  assert.deepEqual(h.calls[0].values, [h.request, roster.candidateSubject, f.body.iss]);
+  assert.deepEqual(await h.service.confirm(f.token, h.action), { status: 403 });
+  assert.equal(h.calls.length, 1);
+});
+
+test('activation uses the verified MFA event and separate approval and writer connections', async () => {
+  const f = fixture({ subject: roster.candidateSubject });
+  const h = activationFixture(f);
+  assert.deepEqual(await h.service.confirm(f.token, h.action), { status: 200, state: 'active' });
+  assert.deepEqual(
+    h.calls.map((c) => c.name),
+    ['verifier', 'verifier', 'reviewer', 'activation writer'],
+  );
+  const session = createHash('sha256')
+    .update('land-os:enrollment-review:session\0' + f.body.iss + '\0' + f.body.session_id)
+    .digest('hex');
+  assert.deepEqual(h.calls[1].values.slice(0, 5), [
+    h.action,
+    roster.candidateSubject,
+    f.body.iss,
+    session,
+    'totp',
+  ]);
+  assert.deepEqual(h.calls[2].values, [h.action, h.receipt]);
+  assert.deepEqual(h.calls[3].values, [h.action, h.receipt]);
+  assert.ok(h.calls.every(({ values }) => !values.includes(f.token)));
+});
+
+test('an unassigned reviewer, removed factor or invalid action cannot activate through the service', async () => {
+  for (const f of [fixture(), fixture({ subject: roster.candidateSubject, user: { factors: [] } })]) {
+    const h = activationFixture(f);
+    assert.deepEqual(await h.service.confirm(f.token, h.action), { status: 403 });
+    assert.deepEqual(await h.service.confirm(f.token, 'invalid'), { status: 400 });
+    if (f.body.sub !== roster.candidateSubject)
+      assert.deepEqual(await h.service.open(f.token, h.request), { status: 403 });
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test('activation recovers a committed result and withholds success on missing evidence or failed writes', async () => {
+  const f = fixture({ subject: roster.candidateSubject });
+  const done = activationFixture(f, { completed: true });
+  assert.deepEqual(await done.service.confirm(f.token, done.action), { status: 200, state: 'active' });
+  assert.deepEqual(
+    done.calls.map((c) => c.name),
+    ['verifier'],
+  );
+  const missing = activationFixture(f, { evidence: false });
+  assert.deepEqual(await missing.service.confirm(f.token, missing.action), { status: 409 });
+  assert.ok(missing.calls.every((c) => c.name === 'verifier'));
+  const failed = activationFixture(f, { write: false });
+  assert.deepEqual(await failed.service.confirm(f.token, failed.action), { status: 409 });
+  assert.match(failed.calls.at(-1).sql, /completed_activation/);
 });

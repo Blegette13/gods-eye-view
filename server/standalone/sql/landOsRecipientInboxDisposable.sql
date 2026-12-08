@@ -70,8 +70,32 @@ WHERE (i.invitation_state='pending' AND q.request_id IS NULL AND i.expires_at>st
        AND s.active AND s.revision=i.sponsor_revision)
    OR (i.invitation_state='redeemed' AND q.request_id IS NOT NULL);
 
+-- The inbox reports only committed milestones for this invitation and subject.
+CREATE VIEW ldos_enrollment.inbox_application_status AS
+SELECT q.invite_id,q.subject,q.issuer,q.request_id,
+  CASE
+    WHEN q.request_state='pending' AND q.expires_at>statement_timestamp() THEN 'awaiting_review'
+    WHEN q.request_state='pending' THEN 'expired'
+    WHEN q.request_state='approved_for_enrollment' AND p.approval_state='unconsumed'
+      THEN CASE WHEN least(q.expires_at,p.expires_at)>statement_timestamp() THEN 'approved' ELSE 'expired' END
+    WHEN q.request_state='enrolled_suspended' AND a.account_state='suspended' AND p.approval_state='consumed'
+      AND EXISTS (SELECT FROM ldos_app_auth.enrollment_audit_events e WHERE e.request_id=q.request_id
+        AND e.subject=q.subject AND e.event_type='enrolled_suspended' AND e.account_revision=a.revision) THEN 'awaiting_activation'
+    WHEN q.request_state='activated' AND a.account_state='active' AND p.approval_state='consumed'
+      AND EXISTS (SELECT FROM ldos_app_auth.enrollment_audit_events e WHERE e.request_id=q.request_id
+        AND e.subject=q.subject AND e.event_type='activated' AND e.account_revision=a.revision) THEN 'active'
+    WHEN q.request_state='denied' THEN 'declined'
+    WHEN q.request_state='revoked' THEN 'withdrawn'
+    ELSE 'unavailable'
+  END AS application_status
+FROM ldos_app_auth.enrollment_requests q
+LEFT JOIN ldos_app_auth.enrollment_approvals p ON p.request_id=q.request_id AND p.subject=q.subject AND p.issuer=q.issuer
+  AND p.purpose='enroll_suspended' AND p.decision='approve'
+LEFT JOIN ldos_app_auth.accounts a ON a.subject=q.subject;
+GRANT SELECT ON ldos_enrollment.inbox_application_status TO ldos_bootstrap_provider_owner;
+
 CREATE FUNCTION ldos_enrollment.list_inbox_invitations(person uuid, project text, before_id uuid)
-RETURNS TABLE(id uuid, issued_at timestamptz, expires_at timestamptz, state text)
+RETURNS TABLE(id uuid, issued_at timestamptz, expires_at timestamptz, state text, request_id uuid, application_status text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE boundary timestamptz;
 BEGIN
@@ -81,7 +105,9 @@ BEGIN
       WHERE i.invite_id=before_id AND i.subject=person AND i.issuer=project;
     IF NOT FOUND THEN RETURN; END IF;
   END IF;
-  RETURN QUERY SELECT v.invite_id,v.created_at,v.expires_at,v.state FROM ldos_enrollment.recipient_invitations v
+  RETURN QUERY SELECT v.invite_id,v.created_at,v.expires_at,v.state,s.request_id,s.application_status
+    FROM ldos_enrollment.recipient_invitations v
+    LEFT JOIN ldos_enrollment.inbox_application_status s ON s.invite_id=v.invite_id AND s.subject=v.subject AND s.issuer=v.issuer
     WHERE v.subject=person AND v.issuer=project AND (before_id IS NULL OR (v.created_at,v.invite_id)<(boundary,before_id))
     ORDER BY v.created_at DESC,v.invite_id DESC LIMIT 21;
 END $$;

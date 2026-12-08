@@ -71,25 +71,31 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
     const path = '/factors/' + factor.id;
     let token = initialToken;
     let lastCounter = 0;
-    async function verify() {
+    async function nextCode() {
       // A new review reuses the same device after its next 30-second TOTP period.
       const wait = (lastCounter + 1) * 30_000 + 150 - Date.now();
       if (wait > 0) await delay(wait, undefined, { signal });
-      const challenge = await request(path + '/challenge', 'POST', {}, token);
       lastCounter = Math.floor(Date.now() / 30_000);
+      return authenticatorCode(factor.totp.secret, lastCounter);
+    }
+    async function verify() {
+      const code = await nextCode();
+      const challenge = await request(path + '/challenge', 'POST', {}, token);
       const session = await request(path + '/verify', 'POST', {
-        challenge_id: challenge.id, code: authenticatorCode(factor.totp.secret, lastCounter),
+        challenge_id: challenge.id, code,
       }, token);
       token = session.access_token;
       return token;
     }
-    return { path, verify };
+    return { path, verify, nextCode };
   }
   const sessions = new Map();
+  let reviewerCredentials;
   for (const person of ['security', 'operations', 'candidate']) {
     const session = await createTestUser();
     env['LDOS_BOOTSTRAP_' + person.toUpperCase() + '_SUBJECT'] = session.subject;
     sessions.set(person, session.token);
+    if (person === 'candidate') reviewerCredentials = session.credentials;
   }
   // The fixture has no hosted HTTPS gateway. Map only the verifier's two
   // allowed Auth reads to our private server; GoTrue validates the actual JWT.
@@ -124,6 +130,8 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
     await exerciseReceipts({
       database, issuer, authOrigin: origin, lookupTestDirectoryUser, passwordTokens: sessions, completeMfa, createTestUser, enrollAuthenticator,
       verifyReviewer: () => reviewerAuthenticator.verify(),
+      reviewerCredentials,
+      nextReviewerCode: () => reviewerAuthenticator.nextCode(),
       provider: { projectUrl: env.LDOS_SUPABASE_DEV_URL, publishableKey: env.LDOS_SUPABASE_DEV_PUBLISHABLE_KEY, fetchImpl },
       roster: { securitySubject: env.LDOS_BOOTSTRAP_SECURITY_SUBJECT, operationsSubject: env.LDOS_BOOTSTRAP_OPERATIONS_SUBJECT,
         candidateSubject: env.LDOS_BOOTSTRAP_CANDIDATE_SUBJECT },

@@ -20,6 +20,7 @@ import {
   createEnrollmentReviewEvidence,
   executeSuspendedEnrollment,
 } from '../../server/providers/bdp-suspended-enrollment.js';
+import { createPilotActivation } from '../../server/providers/bdp-pilot-activation.js';
 import { startDisposableInvitationInbox } from '../../server/standalone/pilot-invitation-inbox-dev.mjs';
 
 export async function installRecipientInbox(admin, pools, openPool) {
@@ -161,8 +162,11 @@ export async function exerciseInvitationDelivery(
     enrollAuthenticator,
     roster,
     verifyReviewer,
+    reviewerCredentials,
+    nextReviewerCode,
   },
   owner,
+  activationProof,
 ) {
   const [sponsor, first, outsider] = await Promise.all([
     createTestUser(),
@@ -195,6 +199,7 @@ export async function exerciseInvitationDelivery(
   assert.ok(await service.removeSponsor(ownerToken, sponsor.subject));
 
   const id = randomUUID();
+  if (activationProof) await activationProof.shortenTestInvitation(admin);
   await admin.query(
     'ALTER TABLE ldos_enrollment.invitation_notices ADD CONSTRAINT fixture_block_notice CHECK(false) NOT VALID',
   );
@@ -218,9 +223,19 @@ export async function exerciseInvitationDelivery(
   assert.deepEqual(duplicate, [id, id]);
   assert.deepEqual(await countDelivery(admin, id), { issued: 1, inbox: 1, mail: 1 });
 
+  if (activationProof) await activationProof.restoreInvitationWindow(admin);
   // A new recipient service starts after issuance, with a new active key and the previous verification key.
   const inbox = createRecipientInbox({ provider, pool: pools.provider, keys });
+  const activationConfig = {
+    provider,
+    reviewerSubject: roster.candidateSubject,
+    verifierPool: pools.provider,
+    reviewerPool: pools.reviewer,
+    writerPool: pools.activation,
+  };
+  const activation = activationProof && createPilotActivation(activationConfig);
   const app = await startDisposableInvitationInbox({
+    activation,
     inbox,
     authOrigin,
     publishableKey: provider.publishableKey,
@@ -375,14 +390,20 @@ export async function exerciseInvitationDelivery(
     assert.equal(requests.rows[0].invitation_sponsor, owner.subject);
     const request = requests.rows[0].request_id;
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.accounts')).rows[0].n, 0);
+    const enrollmentToken = await verifyReviewer();
     const proof = await createEnrollmentReviewEvidence(
       provider,
       roster.candidateSubject,
       pools.provider,
-    )(await verifyReviewer(), request);
+    )(enrollmentToken, request);
     assert.ok(proof);
     assert.equal(await approveSuspendedEnrollment(pools.reviewer, request, proof), proof);
+    assert.equal((await (await api(first.token)).json()).invitations[0].applicationStatus, 'approved');
     assert.equal(await executeSuspendedEnrollment(pools.enrollment, request, proof), first.subject);
+    assert.equal(
+      (await (await api(first.token)).json()).invitations[0].applicationStatus,
+      'awaiting_activation',
+    );
     assert.deepEqual((await admin.query('SELECT account_state,revision FROM ldos_app_auth.accounts')).rows, [
       { account_state: 'suspended', revision: '1' },
     ]);
@@ -412,6 +433,27 @@ export async function exerciseInvitationDelivery(
     assert.ok(await service.removeSponsor(ownerToken, sponsor.subject));
     assert.deepEqual((await (await api(outsider.token)).json()).invitations, []);
     assert.equal(await newWorker().processOne(), 'idle');
+    if (activationProof)
+      return await activationProof.exercisePilotActivation({
+        admin,
+        pools,
+        provider,
+        roster,
+        origin,
+        request,
+        first,
+        outsider,
+        ownerToken,
+        enrollmentToken,
+        reviewerCredentials,
+        nextReviewerCode,
+        activation,
+        activationConfig,
+        issue: restartedIssuer,
+        inbox,
+        createTestUser,
+        verifyReviewer,
+      });
   } finally {
     try {
       if (mailbox) await mailbox.close();

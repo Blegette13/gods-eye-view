@@ -234,3 +234,36 @@ test('a delivery worker rechecks eligibility after directory lookup and records 
     assert.equal(sends, expectedSends);
   }
 });
+
+test('only submitted invitations expose their own application status and reference', async () => {
+  const reference = randomUUID();
+  const rows = ['pending', 'submitted', 'submitted'].map((state, index) => ({
+    state,
+    id: randomUUID(),
+    issued_at: new Date(),
+    expires_at: new Date(),
+    request_id: reference,
+    application_status: index === 1 ? 'awaiting_activation' : null,
+    reviewer_subject: randomUUID(),
+    account_revision: '1',
+  }));
+  const inbox = createRecipientInbox({
+    provider,
+    pool: {
+      async query(_sql, values) {
+        assert.deepEqual(values, [subject, issuer, null]);
+        return { rows };
+      },
+    },
+  });
+  const { invitations } = await inbox.list(token);
+  assert.ok(
+    !Object.hasOwn(invitations[0], 'applicationStatus') && !Object.hasOwn(invitations[0], 'requestId'),
+  );
+  assert.equal(invitations[1].requestId, reference);
+  assert.equal(invitations[1].applicationStatus, 'awaiting_activation');
+  assert.equal(invitations[2].applicationStatus, 'unavailable');
+  assert.ok(
+    invitations.every((i) => !Object.hasOwn(i, 'reviewer_subject') && !Object.hasOwn(i, 'account_revision')),
+  );
+});

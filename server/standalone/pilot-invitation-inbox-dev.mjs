@@ -6,6 +6,9 @@ import { isCustodianUuid } from '../providers/bdp-custodian-assurance.js';
 const resources = new Map(
   [
     ['/pilot/invitations', ['index.html', 'text/html; charset=utf-8']],
+    ['/pilot/auth.js', ['auth.js', 'text/javascript; charset=utf-8']],
+    ['/pilot/activation', ['activation.html', 'text/html; charset=utf-8']],
+    ['/pilot/activation.js', ['activation.js', 'text/javascript; charset=utf-8']],
     ['/pilot/inbox.js', ['inbox.js', 'text/javascript; charset=utf-8']],
     ['/pilot/inbox.css', ['inbox.css', 'text/css; charset=utf-8']],
   ].map(([path, [filename, type]]) => [
@@ -14,7 +17,13 @@ const resources = new Map(
   ]),
 );
 
-export async function startDisposableInvitationInbox({ inbox, authOrigin, publishableKey, port = 0 }) {
+export async function startDisposableInvitationInbox({
+  inbox,
+  activation,
+  authOrigin,
+  publishableKey,
+  port = 0,
+}) {
   const auth = new URL(authOrigin);
   if (
     auth.origin !== authOrigin ||
@@ -51,6 +60,8 @@ export async function startDisposableInvitationInbox({ inbox, authOrigin, publis
           (req.headers['content-length'] && req.headers['content-length'] !== '0')
         )
           return json(404);
+        if (!activation && (req.url === '/pilot/activation' || req.url === '/pilot/activation.js'))
+          return json(404);
         const resource = resources.get(req.url);
         if (req.method === 'GET' && resource) {
           res.writeHead(200, { 'Content-Type': resource.type });
@@ -72,7 +83,12 @@ export async function startDisposableInvitationInbox({ inbox, authOrigin, publis
           req.method === 'POST' &&
           !url.search &&
           /^\/api\/pilot\/invitations\/([a-f0-9-]{36})\/accept$/.exec(url.pathname);
-        if (!list && !accept) return json(404);
+        const reviewerAction =
+          activation &&
+          req.method === 'POST' &&
+          !url.search &&
+          /^\/api\/pilot\/activation\/([a-f0-9-]{36})\/(open|confirm)$/.exec(url.pathname);
+        if (!list && !accept && !reviewerAction) return json(404);
         const values = req.headersDistinct.authorization ?? [];
         const token = values.length === 1 && values[0].startsWith('Bearer ') ? values[0].slice(7) : null;
         if (!validSupabaseAccessToken(token)) return json(401);
@@ -82,6 +98,10 @@ export async function startDisposableInvitationInbox({ inbox, authOrigin, publis
             (url.searchParams.size && !isCustodianUuid(url.searchParams.get('before'))))
         )
           return json(400);
+        if (reviewerAction) {
+          const { status, ...body } = await activation[reviewerAction[2]](token, reviewerAction[1]);
+          return json(status, body);
+        }
         const { status, ...body } = list
           ? await inbox.list(token, url.searchParams.get('before'))
           : await inbox.accept(token, accept[1]);

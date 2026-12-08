@@ -64,7 +64,8 @@ label {
   font-size: 0.94rem;
   font-weight: 600;
 }
-input {
+input,
+select {
   width: 100%;
   min-height: 44px;
   border: 1px solid #94a6aa;
@@ -93,7 +94,8 @@ button.secondary {
   border-color: #acbfbb;
 }
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid #1767a4;
   outline-offset: 3px;
 }
@@ -130,4 +132,14 @@ li p {
 }
 [hidden] {
   display: none !important;
+}
+
+li small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #425962;
+}
+
+#selected {
+  overflow-wrap: anywhere;
 }

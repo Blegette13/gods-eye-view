@@ -79,6 +79,10 @@ export function createRecipientInbox({ provider, pool, keys }) {
         issuedAt: row.issued_at.toISOString(),
         expiresAt: row.expires_at.toISOString(),
         state: row.state,
+        ...(row.state === 'submitted' && {
+          requestId: row.request_id,
+          applicationStatus: row.application_status ?? 'unavailable',
+        }),
       }));
       return { status: 200, invitations, next: rows.length > 20 ? invitations.at(-1).id : null };
     },

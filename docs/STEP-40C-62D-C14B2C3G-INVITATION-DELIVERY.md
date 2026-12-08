@@ -39,3 +39,5 @@ The Linux integration also exercised a Chromium browser at a 390-pixel viewport.
 ## Live pilot setup still required
 
 The current web server is loopback-only. The exercise supplies a synthetic owner, a disposable Auth directory and a capture mailbox. A live pilot needs its verified owner and account directory, a verified sending domain and mail credential, server-held invitation keys, a hosted inbox and worker, and an approved persistent database setup. The production build switch only exposes workspace navigation.
+
+Windows PowerShell and Docker passed C14B2C3G at `477c90d`. The operator reported one captured email after retry and one signed-in submission that led to independently reviewed suspended enrollment.
