@@ -1,3 +1,4 @@
+import { committedReceipt } from './bdp-committed-receipt.js';
 import { createCustodianEvidenceVerifier, isCustodianUuid } from './bdp-custodian-assurance.js';
 
 const ISSUE = 'SELECT ldos_bootstrap.issue_provider_receipt($1::uuid,$2::uuid,$3::text,$4::uuid,' +
@@ -10,20 +11,6 @@ function requestBinding({ challenge, candidate, issuer }, pool) {
     throw new TypeError('A fixed first-reviewer request and a dedicated database pool are required');
   }
   return Object.freeze([challenge, candidate, issuer]);
-}
-
-// Each call is one auto-committed statement on a dedicated SCRAM pool. The
-// fixture requires SERIALIZABLE and checks the evidence deadline inside SQL.
-async function committedReceipt(pool, sql, values) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const { rows } = await pool.query(sql, values);
-      return rows.length === 1 && isCustodianUuid(rows[0].receipt) ? rows[0].receipt : null;
-    } catch (error) {
-      if (error?.code !== '40001' || attempt > 0) return null;
-    }
-  }
-  return null;
 }
 
 // Only the provider verifier's pool can issue evidence. Its caller supplies

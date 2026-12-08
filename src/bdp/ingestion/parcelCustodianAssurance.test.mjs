@@ -4,6 +4,9 @@ import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID, s
 import { Readable } from 'node:stream';
 import { createCustodianAssuranceCheck } from '../../../server/providers/bdp-custodian-assurance.js';
 import { createFirstReviewerReceiptIssuer, createFirstReviewerAttestation } from '../../../server/providers/bdp-first-reviewer-provider-receipt.js';
+import {
+  approveSuspendedEnrollment, createEnrollmentReviewEvidence, createInvitationRedemption, executeSuspendedEnrollment,
+} from '../../../server/providers/bdp-suspended-enrollment.js';
 import { runCustodianAssuranceCheck } from '../../../scripts/bdp/custodian-assurance-check.mjs';
 
 const roster = Object.freeze({
@@ -249,4 +252,72 @@ test('a serialization retry uses the same receipt and a durable duplicate does n
     assert.equal(attempts.length, expectedCount);
     if (attempts.length === 2) assert.deepEqual(attempts[0], attempts[1]);
   }
+});
+
+test('an applicant presents a one-time invitation and the live provider supplies its identity', async () => {
+  const f = fixture({ subject: randomUUID() });
+  const invite = randomUUID();
+  const nonce = randomBytes(32).toString('hex');
+  const receipt = randomUUID();
+  const calls = [];
+  const pool = { async query(sql, values) { calls.push({ sql, values }); return { rows: [{ receipt }] }; } };
+  const redeem = createInvitationRedemption(f.config, pool);
+  assert.equal(await redeem(f.token, invite, nonce), receipt);
+  assert.match(calls[0].sql, /redeem_invitation/);
+  assert.deepEqual(calls[0].values, [invite, f.body.sub, f.body.iss, createHash('sha256').update(nonce).digest('hex')]);
+  assert.deepEqual(f.requests.map(r => new URL(r.url).pathname), ['/auth/v1/user']);
+});
+
+test('malformed invitations and unverified applicant identities never reach the database', async () => {
+  const f = fixture({ user: { is_anonymous: true } });
+  const nonce = randomBytes(32).toString('hex');
+  let dbCalls = 0;
+  const redeem = createInvitationRedemption(f.config, { async query() { dbCalls++; } });
+  assert.equal(await redeem(f.token, { subject: f.body.sub }, nonce), null);
+  assert.equal(await redeem(f.token, randomUUID(), 'bad nonce'), null);
+  assert.equal(f.requests.length, 0);
+  assert.equal(await redeem(f.token, randomUUID(), nonce), null);
+  assert.equal(dbCalls, 0);
+});
+
+test('reviewer evidence uses a distinct purpose and binds signed MFA to the specified request', async () => {
+  const f = fixture({ subject: roster.candidateSubject });
+  const request = randomUUID();
+  const receipt = randomUUID();
+  const calls = [];
+  const pool = { async query(sql, values) { calls.push({ sql, values }); return { rows: [{ receipt }] }; } };
+  const record = createEnrollmentReviewEvidence(f.config, roster.candidateSubject, pool);
+  assert.equal(await record(f.token, request), receipt);
+  const digest = createHash('sha256').update('land-os:enrollment-review:session\0' + f.body.iss + '\0' + f.body.session_id).digest('hex');
+  assert.match(calls[0].sql, /record_review_evidence/);
+  assert.deepEqual(calls[0].values, [request, f.body.sub, f.body.iss, digest, 'totp',
+    new Date((f.now - 20) * 1000), new Date((f.now + 600) * 1000)]);
+});
+
+test('enrollment review only forwards evidence from the configured reviewer with current MFA', async () => {
+  let dbCalls = 0;
+  const pool = { async query() { dbCalls++; } };
+  for (const f of [fixture(), fixture({ subject: roster.candidateSubject, claims: { aal: 'aal1' } }),
+    fixture({ subject: roster.candidateSubject, user: { factors: [] } }),
+    fixture({ subject: roster.candidateSubject, claims: { iss: 'https://anotherproject.supabase.co/auth/v1' } })]) {
+    assert.equal(await createEnrollmentReviewEvidence(f.config, roster.candidateSubject, pool)(f.token, randomUUID()), null);
+  }
+  assert.equal(dbCalls, 0);
+});
+
+test('restricted review and account calls accept only the two bound handles and preserve their separate outcomes', async () => {
+  const [request, receipt, subject] = [randomUUID(), randomUUID(), randomUUID()];
+  const seen = [];
+  function poolFor(result) {
+    return { async query(sql, values) { seen.push({ sql, values }); return { rows: [{ receipt: result }] }; } };
+  }
+  assert.equal(await approveSuspendedEnrollment(poolFor(receipt), request, 'invalid'), null);
+  assert.equal(await executeSuspendedEnrollment(poolFor(subject), { request, subject }, receipt), null);
+  assert.equal(seen.length, 0);
+  assert.equal(await approveSuspendedEnrollment(poolFor(receipt), request, receipt), receipt);
+  assert.equal(await executeSuspendedEnrollment(poolFor(subject), request, receipt), subject);
+  assert.match(seen[0].sql, /approve_suspended/);
+  assert.match(seen[1].sql, /enroll_suspended/);
+  assert.deepEqual(seen.map(call => call.values), [[request, receipt], [request, receipt]]);
+  assert.equal(await approveSuspendedEnrollment(poolFor(randomUUID()), request, receipt), null);
 });

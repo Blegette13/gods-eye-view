@@ -93,17 +93,11 @@ function recentMfa(claims, user, now) {
   return latest;
 }
 
-/** The caller owns the roster and candidate. The person being checked supplies only their access token. */
-export function createCustodianEvidenceVerifier(config, { securitySubject, operationsSubject, candidateSubject }) {
+function createMfaVerifier(config, acceptsSubject, sessionPurpose) {
   const provider = resolveSupabaseAuthConfig(config);
-  const people = [securitySubject, operationsSubject, candidateSubject];
-  if (!people.every(isCustodianUuid) || new Set(people).size !== 3) {
-    throw new TypeError('Two distinct custodians and a separate reviewer candidate are required');
-  }
-  const duties = new Map([[securitySubject, 'security'], [operationsSubject, 'operations']]);
   const issuer = provider.baseUrl + '/auth/v1';
 
-  return async function checkCustodian(token) {
+  return async function verifyMfa(token) {
     if (!validSupabaseAccessToken(token)) return null;
     try {
       const signal = AbortSignal.timeout(5000);
@@ -111,21 +105,40 @@ export function createCustodianEvidenceVerifier(config, { securitySubject, opera
       const { data, error } = await client.getClaims(token);
       if (error || !['ES256', 'RS256', 'HS256'].includes(data?.header?.alg) ||
           !eligibleClaims(data.claims, issuer, Math.floor(Date.now() / 1000))) return null;
-      const duty = duties.get(data.claims.sub);
-      if (!duty) return null;
+      if (!acceptsSubject(data.claims.sub)) return null;
       const live = await client.getUser(token);
       const now = Math.floor(Date.now() / 1000);
       if (live.error || signal.aborted || !eligibleClaims(data.claims, issuer, now)) return null;
       const mfa = recentMfa(data.claims, live.data?.user, now);
       if (!mfa) return null;
       const sessionDigest = createHash('sha256')
-        .update('land-os:first-reviewer:session\0' + issuer + '\0' + data.claims.session_id).digest('hex');
-      return Object.freeze({ issuer, subject: data.claims.sub, sessionDigest, duty, ...mfa,
+        .update(sessionPurpose + '\0' + issuer + '\0' + data.claims.session_id).digest('hex');
+      return Object.freeze({ issuer, subject: data.claims.sub, sessionDigest, ...mfa,
         expiresAt: Math.min(data.claims.exp, mfa.verifiedAt + FRESH_SECONDS) });
     } catch {
       return null;
     }
   };
+}
+
+/** Only the fixed roster assigns a custodian duty. */
+export function createCustodianEvidenceVerifier(config, { securitySubject, operationsSubject, candidateSubject }) {
+  const people = [securitySubject, operationsSubject, candidateSubject];
+  if (!people.every(isCustodianUuid) || new Set(people).size !== 3) {
+    throw new TypeError('Two distinct custodians and a separate reviewer candidate are required');
+  }
+  const duties = new Map([[securitySubject, 'security'], [operationsSubject, 'operations']]);
+  const verify = createMfaVerifier(config, subject => duties.has(subject), 'land-os:first-reviewer:session');
+  return async token => {
+    const evidence = await verify(token);
+    return evidence && Object.freeze({ ...evidence, duty: duties.get(evidence.subject) });
+  };
+}
+
+/** The database independently checks that this provider subject still holds the installed authority. */
+export function createEnrollmentReviewerVerifier(config, reviewerSubject) {
+  if (!isCustodianUuid(reviewerSubject)) throw new TypeError('A fixed enrollment reviewer is required');
+  return createMfaVerifier(config, subject => subject === reviewerSubject, 'land-os:enrollment-review:session');
 }
 
 export function createCustodianAssuranceCheck(config, roster) {

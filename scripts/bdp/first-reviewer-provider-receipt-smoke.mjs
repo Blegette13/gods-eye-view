@@ -26,7 +26,7 @@ async function installFixture(admin, roster, issuer) {
   }
 }
 
-async function raceAttestation(pool, args) {
+async function raceSingleCommit(pool, sql, args) {
   const clients = [];
   try {
     for (let i = 0; i < 2; i++) {
@@ -37,7 +37,7 @@ async function raceAttestation(pool, args) {
     }
     const outcomes = await Promise.all(clients.map(async client => {
       try {
-        await client.query(attestSql, args);
+        await client.query(sql, args);
         await client.query('COMMIT');
         return 'committed';
       } catch (error) {
@@ -88,7 +88,8 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.enrollment_reviewer_authorities')).rows[0].n, 0);
 }
 
-async function exerciseReceipts({ database, issuer, provider, roster, passwordTokens, completeMfa }) {
+async function exerciseReceipts(context, enrollment) {
+  const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
   await setup.connect();
@@ -99,13 +100,15 @@ async function exerciseReceipts({ database, issuer, provider, roster, passwordTo
   await admin.connect();
   try {
     await installFixture(admin, roster, issuer);
+    const openPool = (user, password) => new Pool({ ...connection, database: databaseName, user, password, max: 3,
+      options: '-c default_transaction_isolation=serializable -c statement_timeout=12000' });
+    if (enrollment) await enrollment.installEnrollmentRoles(admin, pools, openPool);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
       // Both the role name and the random hex password are fixture-owned.
       await admin.query("ALTER ROLE " + user + " PASSWORD '" + password + "'");
-      pools[name] = new Pool({ ...connection, database: databaseName, user, password, max: 3,
-        options: '-c default_transaction_isolation=serializable -c statement_timeout=12000' });
+      pools[name] = openPool(user, password);
     }
     async function openRequest(candidate) {
       const result = await admin.query("INSERT INTO ldos_bootstrap.ceremonies(candidate,issuer,expires_at) " +
@@ -148,7 +151,7 @@ async function exerciseReceipts({ database, issuer, provider, roster, passwordTo
       await cancel.query(attestSql, [...args, securityReceipt]);
       await cancel.query('ROLLBACK');
     } finally { cancel.release(true); }
-    await raceAttestation(pools.security, [...args, securityReceipt]);
+    await raceSingleCommit(pools.security, attestSql, [...args, securityReceipt]);
     assert.equal(await consume(request, pools.security), null);
     await assert.rejects(pools.executor.query(installSql, args), { code: '42501' });
     const opsReceipt = await issue(tokens.get('operations'));
@@ -159,18 +162,20 @@ async function exerciseReceipts({ database, issuer, provider, roster, passwordTo
       'JOIN ldos_bootstrap.provider_receipts r USING(receipt_id,challenge,duty,operator_oid) ' +
       'JOIN ldos_bootstrap.operators o ON o.role_oid=a.operator_oid WHERE a.challenge=$1 ORDER BY a.duty', [request.challenge]);
     assert.deepEqual(audit.rows, [{ duty: 'operations', subject: roster.operationsSubject }, { duty: 'security', subject: roster.securitySubject }]);
+    const verifyRevoked = enrollment && await enrollment.exerciseSuspendedEnrollment({ ...context, admin, pools, tokens, raceSingleCommit });
     assert.equal((await pools.recovery.query('SELECT ldos_bootstrap.revoke_reviewer($1,$2,$3) AS revision',args)).rows[0].revision, '2');
     await assert.rejects(pools.executor.query(installSql, args), { code: '42501' });
+    if (verifyRevoked) await verifyRevoked();
     const totals = await admin.query('SELECT (SELECT count(*)::int FROM ldos_app_auth.accounts) AS accounts,' +
       '(SELECT count(*)::int FROM ldos_app_auth.sessions) AS sessions,(SELECT count(*)::int FROM ldos_app_auth.county_grants) AS grants');
-    assert.deepEqual(totals.rows[0], { accounts: 0, sessions: 0, grants: 0 });
+    assert.deepEqual(totals.rows[0], { accounts: enrollment ? 1 : 0, sessions: 0, grants: 0 });
   } finally {
     await Promise.all(Object.values(pools).map(pool => pool.end()));
     await admin.end();
   }
 }
 
-function dockerProof() {
+function dockerProof(enrollSuspended) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const build = spawnSync('docker', ['build', '--quiet', '-'], {
     input: readFileSync(new URL('./first-reviewer-proof.Dockerfile', import.meta.url)), encoding: 'utf8',
@@ -181,19 +186,26 @@ function dockerProof() {
   if (build.status !== 0 || !/^sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Disposable proof image build failed');
   const mounts = ['package.json','node_modules','server','scripts/bdp'].flatMap(path =>
     ['--mount', 'type=bind,source=' + join(root, path) + ',target=/app/' + path + ',readonly']);
+  const entryArgs = enrollSuspended
+    ? ['--disposable-only','--native','/usr/local/bin/fixture-auth','/opt/fixture-auth/migrations','--enroll-suspended'] : [];
   const run = spawnSync('docker', ['run','--rm','--network=none','--read-only','--user','postgres',
-    '--tmpfs','/tmp:rw,nosuid,nodev,mode=1777', ...mounts, image], { stdio: 'inherit', windowsHide: true });
+    '--tmpfs','/tmp:rw,nosuid,nodev,mode=1777', ...mounts, image, ...entryArgs], { stdio: 'inherit', windowsHide: true });
   if (run.error) throw run.error;
   if (run.status !== 0) throw new Error('Disposable provider and database proof failed');
 }
 
 export async function runFirstReviewerProviderProof(args) {
-  if (args.length === 1 && args[0] === '--disposable-only') return dockerProof();
-  if (args.length !== 4 || args[0] !== '--disposable-only' || args[1] !== '--native') {
-    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations]');
+  const enrollSuspended = args.at(-1) === '--enroll-suspended';
+  const base = enrollSuspended ? args.slice(0, -1) : args;
+  if (base.length === 1 && base[0] === '--disposable-only') return dockerProof(enrollSuspended);
+  if (base.length !== 4 || base[0] !== '--disposable-only' || base[1] !== '--native') {
+    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [--enroll-suspended]');
   }
-  await runDisposableCustodianProvider([args[0], args[2], args[3]], exerciseReceipts);
-  console.log('PASS C14B2C3D: two MFA approvals bound to one reviewer request. Concurrent replay, rollback, expiry and revocation verified.');
+  const enrollment = enrollSuspended ? await import('./suspended-enrollment-scenario.mjs') : null;
+  await runDisposableCustodianProvider([base[0], base[2], base[3]], context => exerciseReceipts(context, enrollment));
+  console.log(enrollSuspended
+    ? 'PASS C14B2C3E: approved applicant enrolled suspended exactly once. Audit rollback and reviewer revocation verified. Zero sessions and county grants.'
+    : 'PASS C14B2C3D: two MFA approvals bound to one reviewer request. Concurrent replay, rollback, expiry and revocation verified.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

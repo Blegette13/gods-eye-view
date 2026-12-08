@@ -32,3 +32,5 @@ Expect a final line beginning with `PASS C14B2C3D`. Linux can run the same exerc
 ## Scope of the result
 
 The exercise provisions an isolated Auth service and a separate application database. It tests two actual TOTP verifications, candidate exclusion, wrong request and duty, replay, concurrent recording, rollback, expiry during installation, and recovery. The deadline test uses a deliberately short receipt lifetime. The final application account, application session and county-grant counts are zero. A test harness controls the fixture identities. Operating this workflow with real people still requires a designated candidate, independently controlled custodians and an approved deployment.
+
+On December 7, 2026, Windows PowerShell and Docker completed the exercise at `27193ed`. The operator's screenshot shows the PASS for both request-bound MFA approvals, concurrent replay, rollback, expiry and revocation.

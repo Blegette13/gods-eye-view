@@ -23,7 +23,7 @@ async function freeLoopbackPort() {
 
 // The Auth enrollment endpoint issues a new base32 secret for each temporary
 // authenticator. Generate its six-digit RFC 6238 code entirely in memory.
-function authenticatorCode(secret) {
+function authenticatorCode(secret, counterValue) {
   const bits = [...secret.replace(/=+$/, '')].map(char => {
     const digit = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(char);
     assert.ok(digit >= 0);
@@ -31,7 +31,7 @@ function authenticatorCode(secret) {
   }).join('');
   const key = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  counter.writeBigUInt64BE(BigInt(counterValue));
   const digest = createHmac('sha1', key).update(counter).digest();
   const value = digest.readUInt32BE(digest.at(-1) & 15) & 0x7fffffff;
   return String(value % 1_000_000).padStart(6, '0');
@@ -53,15 +53,38 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
     LDOS_SUPABASE_DEV_URL: new URL(issuer).origin,
     LDOS_SUPABASE_DEV_PUBLISHABLE_KEY: 'sb_publishable_fixtureonly',
   };
-  const sessions = new Map();
-  for (const person of ['security', 'operations', 'candidate']) {
+  async function createTestUser() {
     const session = await request('/signup', 'POST', {
       email: randomBytes(12).toString('hex') + '@example.invalid',
       password: randomBytes(24).toString('base64url'),
     });
     assert.ok(session.user?.id && session.access_token);
-    env['LDOS_BOOTSTRAP_' + person.toUpperCase() + '_SUBJECT'] = session.user.id;
-    sessions.set(person, session.access_token);
+    return { subject: session.user.id, token: session.access_token };
+  }
+  async function enrollAuthenticator(initialToken) {
+    const factor = await request('/factors', 'POST', { factor_type: 'totp' }, initialToken);
+    const path = '/factors/' + factor.id;
+    let token = initialToken;
+    let lastCounter = 0;
+    async function verify() {
+      // A new review reuses the same device after its next 30-second TOTP period.
+      const wait = (lastCounter + 1) * 30_000 + 150 - Date.now();
+      if (wait > 0) await delay(wait, undefined, { signal });
+      const challenge = await request(path + '/challenge', 'POST', {}, token);
+      lastCounter = Math.floor(Date.now() / 30_000);
+      const session = await request(path + '/verify', 'POST', {
+        challenge_id: challenge.id, code: authenticatorCode(factor.totp.secret, lastCounter),
+      }, token);
+      token = session.access_token;
+      return token;
+    }
+    return { path, verify };
+  }
+  const sessions = new Map();
+  for (const person of ['security', 'operations', 'candidate']) {
+    const session = await createTestUser();
+    env['LDOS_BOOTSTRAP_' + person.toUpperCase() + '_SUBJECT'] = session.subject;
+    sessions.set(person, session.token);
   }
   // The fixture has no hosted HTTPS gateway. Map only the verifier's two
   // allowed Auth reads to our private server; GoTrue validates the actual JWT.
@@ -73,30 +96,29 @@ async function exerciseProvider(origin, issuer, signal, exerciseReceipts, databa
     args: ['--dev-only', '--stdin-token'], env, stream: Readable.from([token + '\n']), fetchImpl,
   });
   const enrolled = [];
+  let reviewerAuthenticator;
   async function completeMfa() {
     const tokens = new Map();
     for (const [person, token] of sessions) {
       await assert.rejects(check(token), /assurance check did not pass/);
-      const factor = await request('/factors', 'POST', { factor_type: 'totp' }, token);
-      const path = '/factors/' + factor.id;
-      const challenge = await request(path + '/challenge', 'POST', {}, token);
-      const session = await request(path + '/verify', 'POST', {
-        challenge_id: challenge.id, code: authenticatorCode(factor.totp.secret),
-      }, token);
-      tokens.set(person, session.access_token);
+      const authenticator = await enrollAuthenticator(token);
+      const verifiedToken = await authenticator.verify();
+      tokens.set(person, verifiedToken);
       if (person === 'candidate') {
-        await assert.rejects(check(session.access_token), /assurance check did not pass/);
+        reviewerAuthenticator = authenticator;
+        await assert.rejects(check(verifiedToken), /assurance check did not pass/);
       } else {
-        assert.equal(await check(session.access_token),
+        assert.equal(await check(verifiedToken),
           'PASS C14B2C3C: ' + person + ' custodian identity and recent MFA verified. Read-only check.');
-        enrolled.push({ path, token: session.access_token });
+        enrolled.push({ path: authenticator.path, token: verifiedToken });
       }
     }
     return tokens;
   }
   if (exerciseReceipts) {
     await exerciseReceipts({
-      database, issuer, passwordTokens: sessions, completeMfa,
+      database, issuer, passwordTokens: sessions, completeMfa, createTestUser,
+      verifyReviewer: () => reviewerAuthenticator.verify(),
       provider: { projectUrl: env.LDOS_SUPABASE_DEV_URL, publishableKey: env.LDOS_SUPABASE_DEV_PUBLISHABLE_KEY, fetchImpl },
       roster: { securitySubject: env.LDOS_BOOTSTRAP_SECURITY_SUBJECT, operationsSubject: env.LDOS_BOOTSTRAP_OPERATIONS_SUBJECT,
         candidateSubject: env.LDOS_BOOTSTRAP_CANDIDATE_SUBJECT },
