@@ -1,5 +1,6 @@
 import { signIn } from './auth.js';
 import { enterWorkspace, workspaceRequest } from './workspace-access.js';
+import { connectParcelSearch } from './workspace-parcels.js';
 
 const el = (id) => document.getElementById(id);
 const peers = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ldos-pilot-session') : null;
@@ -7,8 +8,13 @@ const date = (value) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 let expiryTimer,
   generation = 0;
+const parcelSearch = connectParcelSearch(workspaceRequest, async (status) => {
+  if ((await load()) && status === 403)
+    el('status').textContent = 'Your county access changed. Your assignments have been refreshed.';
+});
 function clearMember() {
   clearTimeout(expiryTimer);
+  parcelSearch.reset();
   el('member').hidden = true;
   for (const id of ['assigned', 'reference', 'expires']) el(id).textContent = '';
 }
@@ -47,11 +53,13 @@ async function load() {
       }
       el('assigned').replaceChildren(list);
     } else el('assigned').textContent = 'No counties assigned';
+    if (data.parcelSearchAvailable === true) parcelSearch.setCounties(data.counties);
     el('expires').textContent = date(data.expiresAt);
     el('expires').title = data.expiresAt;
     el('member').hidden = false;
     el('status').textContent = '';
     expiryTimer = setTimeout(load, remaining);
+    return true;
   } catch {
     if (generation === sequence) {
       el('retry').hidden = false;
@@ -77,6 +85,7 @@ el('login-form').onsubmit = async (event) => {
 el('refresh').onclick = el('retry').onclick = load;
 el('logout').onclick = async () => {
   ++generation;
+  parcelSearch.reset();
   el('logout').disabled = true;
   try {
     const { status } = await workspaceRequest('logout');
@@ -95,7 +104,8 @@ peers?.addEventListener('message', (event) => {
   if (event.data === 'signed_out') void load();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !el('member').hidden) void load();
+  if (document.hidden) parcelSearch.clearResults();
+  else if (!el('member').hidden) void load();
 });
 addEventListener('pageshow', () => void load());
 addEventListener('pagehide', () => {

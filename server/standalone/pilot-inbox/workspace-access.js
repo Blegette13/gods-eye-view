@@ -1,10 +1,11 @@
-export async function workspaceRequest(operation = '', { token, body } = {}) {
+export async function workspaceRequest(operation = '', { token, body, signal } = {}) {
+  const timeout = AbortSignal.timeout(10000);
   const response = await fetch('/api/pilot/workspace' + (operation ? '/' + operation : ''), {
     method: operation ? 'POST' : 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(10000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: {
       Accept: 'application/json',
       ...(token && { Authorization: 'Bearer ' + token }),

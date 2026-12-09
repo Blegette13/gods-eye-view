@@ -34,3 +34,5 @@ With Docker Desktop running, use PowerShell Window 2.
 The final line starts with `PASS C14B2C3J`. A native run can also set `LDOS_FIXTURE_CHROMIUM` to a Chromium executable to exercise the owner, manager and member screens in separate browser contexts.
 
 The Linux proof passed with the pinned PostgreSQL and Auth binaries. Chromium verified designation, assignment, recovery of a lost response, member refresh and manager removal. All 1,799 land tests passed and Vite completed the production build.
+
+The Windows Docker check passed at `f92c33a` with zero allowed counties at the end. [Search parcels in an assigned county](STEP-40C-62D-C14B2C3K-PILOT-PARCEL-SEARCH.md)

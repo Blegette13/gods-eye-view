@@ -8,28 +8,29 @@ const routes = new Map([
   ['/api/pilot/workspace/challenge', ['POST', 'challenge', ['factor']]],
   ['/api/pilot/workspace/confirm', ['POST', 'confirm', ['attempt', 'code']]],
   ['/api/pilot/workspace/logout', ['POST', 'logout', []]],
+  ['/api/pilot/workspace/search', ['POST', 'search', ['county', 'by', 'term']]],
 ]);
 
-export async function readPilotBody(req, fields) {
+export async function readPilotBody(req, fields, maxBytes = 256) {
   const length = req.headers['content-length'];
   if (req.headers['transfer-encoding']) return null;
   if (!fields.length) return !length || length === '0' ? {} : null;
   if (
     !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') ||
-    !/^[1-9]\d{0,2}$/.test(length || '') ||
-    Number(length) > 256
+    !/^[1-9]\d{0,3}$/.test(length || '') ||
+    Number(length) > maxBytes
   )
     return null;
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 256) return null;
+    if (size > maxBytes) return null;
     chunks.push(chunk);
   }
   if (size !== Number(length)) return null;
   try {
-    const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
     return data &&
       typeof data === 'object' &&
       !Array.isArray(data) &&
@@ -45,6 +46,7 @@ export async function readPilotBody(req, fields) {
 export async function serveWorkspace(req, res, origin, workspace, json) {
   const route = routes.get(req.url);
   if (!route || req.method !== route[0]) return json(404);
+  if (route[1] === 'search' && typeof workspace.search !== 'function') return json(404);
   const source = req.headersDistinct.origin ?? [];
   if (
     source.length > 1 ||
@@ -62,11 +64,16 @@ export async function serveWorkspace(req, res, origin, workspace, json) {
   const values = req.headersDistinct.authorization ?? [];
   const token = values.length === 1 && values[0].startsWith('Bearer ') ? values[0].slice(7) : null;
   const operation = route[1];
-  if (operation === 'status' || operation === 'logout') {
+  if (operation === 'status' || operation === 'logout' || operation === 'search') {
     if (values.length) return json(400);
+    if (operation === 'search' && !raw) return json(401);
   } else if (!validSupabaseAccessToken(token)) return json(401);
-  const body = await readPilotBody(req, route[2]);
+  const body = await readPilotBody(req, route[2], operation === 'search' ? 1024 : 256);
   if (!body) return json(400);
+  if (operation === 'search') {
+    const { status, ...result } = await workspace.search(raw, body);
+    return json(status, result);
+  }
   if (operation === 'confirm') {
     const result = await workspace.confirm(token, body.attempt, body.code, raw);
     if (result.status !== 200) return json(result.status);

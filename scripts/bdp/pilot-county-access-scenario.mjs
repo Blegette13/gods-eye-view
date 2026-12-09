@@ -27,6 +27,8 @@ export async function exercisePilotCountyAccess({
   memberDevice,
   countyActors,
   memberStatus,
+  parcelChecks,
+  exerciseParcelScreen,
 }) {
   const { owner, ownerToken, sponsor, teamToken, enrollmentToken, invitations } = countyActors;
   async function api(path, token, body) {
@@ -130,11 +132,13 @@ export async function exercisePilotCountyAccess({
     false,
   );
   await checkCounties([{ fips: '48453', name: 'Travis' }]);
+  if (parcelChecks) await parcelChecks.assigned();
   const contenders = await Promise.all([
     api(bexar + '/assign', ownerToken, operation(0)),
     api(bexar + '/assign', teamToken, operation(0)),
   ]);
   assert.deepEqual(contenders.map((r) => r.status).sort(), [200, 409]);
+  if (parcelChecks) await parcelChecks.secondCounty();
   await checkCounties([
     { fips: '48029', name: 'Bexar' },
     { fips: '48453', name: 'Travis' },
@@ -184,6 +188,7 @@ export async function exercisePilotCountyAccess({
     { fips: '48453', name: 'Travis' },
   ]);
   assert.equal((await api(travis + '/revoke', ownerToken, operation(1))).status, 200);
+  if (parcelChecks) await parcelChecks.denied('48453');
   assert.equal((await api(bexar + '/revoke', ownerToken, operation(1))).status, 200);
   await checkCounties([]);
   assert.equal((await api(manager + '/designate', ownerToken, appointment)).status, 200);
@@ -207,6 +212,7 @@ export async function exercisePilotCountyAccess({
       memberAccount: first,
       memberDevice,
       countyActors,
+      exerciseParcelScreen,
       executablePath: process.env.LDOS_FIXTURE_CHROMIUM,
     });
     await checkCounties([]);

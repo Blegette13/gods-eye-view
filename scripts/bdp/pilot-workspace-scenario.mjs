@@ -161,6 +161,7 @@ export async function exercisePilotWorkspace({
   enrollAuthenticator,
   countyAccess,
   countyActors,
+  parcelLookup,
 }) {
   let verifiedIssue;
   const observedPool = {
@@ -173,6 +174,7 @@ export async function exercisePilotWorkspace({
     provider: fixtureProvider(provider, authOrigin),
     pool: observedPool,
     sessionKey: randomBytes(32),
+    parcelSearch: Boolean(parcelLookup),
   });
   const app = await startDisposableInvitationInbox({
     workspace,
@@ -267,7 +269,13 @@ export async function exercisePilotWorkspace({
     const info = await inspect.json();
     assert.deepEqual(
       Object.keys(info).sort(),
-      ['applicationReference', 'assignedCounties', 'counties', 'expiresAt'].sort(),
+      [
+        'applicationReference',
+        'assignedCounties',
+        'counties',
+        'expiresAt',
+        ...(parcelLookup ? ['parcelSearchAvailable'] : []),
+      ].sort(),
     );
     assert.equal(info.applicationReference, request);
     assert.equal(info.assignedCounties, 0);
@@ -291,6 +299,8 @@ export async function exercisePilotWorkspace({
     });
     assert.ok(removed.ok);
     assert.equal((await api('', { cookie })).status, 401); // Another verified TOTP factor still exists.
+    const sample = { county: '48453', by: 'id', term: '00000000000000041' };
+    if (parcelLookup) assert.equal((await api('search', { cookie, body: sample })).status, 401);
     const end = await api('logout', { cookie });
     assert.equal(end.status, 200);
     assert.match(end.headers.get('set-cookie'), /Max-Age=0$/);
@@ -301,8 +311,15 @@ export async function exercisePilotWorkspace({
     const cookie2 = sessionCookie(await api('confirm', { token: later, body: body2 }));
     assert.ok(cookie !== cookie2);
     assert.equal((await api('', { cookie: cookie2 })).status, 200);
-    const checkSuspendedCounties = countyAccess &&
-      await countyAccess.exercisePilotCountyAccess({
+    const parcelChecks = parcelLookup?.createParcelChecks({
+      admin,
+      pools,
+      lookup: (body) => api('search', { cookie: cookie2, body }),
+    });
+    if (parcelChecks) await parcelChecks.denied('48453');
+    const checkSuspendedCounties =
+      countyAccess &&
+      (await countyAccess.exercisePilotCountyAccess({
         admin,
         pools,
         origin,
@@ -311,12 +328,15 @@ export async function exercisePilotWorkspace({
         second,
         memberDevice: alternate,
         countyActors,
+        parcelChecks,
+        exerciseParcelScreen: parcelLookup?.exerciseParcelScreen,
         memberStatus: async () => (await api('', { cookie: cookie2 })).json(),
-      });
+      }));
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='suspended' WHERE subject=$1", [
       first.subject,
     ]);
     assert.equal((await api('', { cookie: cookie2 })).status, 401);
+    if (parcelLookup) assert.equal((await api('search', { cookie: cookie2, body: sample })).status, 401);
     if (checkSuspendedCounties) await checkSuspendedCounties();
     assert.equal((await api('options', { token: later })).status, 403);
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='active' WHERE subject=$1", [

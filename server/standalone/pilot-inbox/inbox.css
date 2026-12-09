@@ -167,6 +167,12 @@ li small {
 .county-row button {
   flex-shrink: 0;
 }
+#parcel-results li {
+  overflow-wrap: anywhere;
+}
+#parcel-panel .controls {
+  flex-wrap: wrap;
+}
 li a {
   display: inline-block;
   margin-top: 0.8rem;

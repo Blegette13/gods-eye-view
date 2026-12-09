@@ -8,6 +8,7 @@ export async function exerciseCountyScreens({
   memberDevice,
   countyActors,
   executablePath,
+  exerciseParcelScreen,
 }) {
   const browser = await puppeteer.launch({
     executablePath,
@@ -89,6 +90,7 @@ export async function exerciseCountyScreens({
     await memberPage.waitForFunction(
       () => document.querySelector('#assigned li')?.textContent === 'Dallas County (48113)',
     );
+    const checkRemoved = exerciseParcelScreen && (await exerciseParcelScreen(memberPage));
 
     await ownerPage.click('#toggle-manager');
     await ownerPage.waitForFunction(
@@ -101,6 +103,7 @@ export async function exerciseCountyScreens({
     await ownerPage.waitForSelector('#member-result:not([hidden])');
     await clickCounty(ownerPage, 'Remove access');
     await ownerPage.waitForSelector('button[aria-label="Assign · Dallas County"]', { visible: true });
+    if (checkRemoved) await checkRemoved();
     await memberPage.click('#refresh');
     await memberPage.waitForFunction(
       () => document.querySelector('#assigned').textContent === 'No counties assigned',

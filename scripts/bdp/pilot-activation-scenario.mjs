@@ -8,6 +8,7 @@ import {
   createEnrollmentReviewEvidence,
   executeSuspendedEnrollment,
 } from '../../server/providers/bdp-suspended-enrollment.js';
+import { waitForEnrollmentReviewClock } from './suspended-enrollment-scenario.mjs';
 
 export async function installPilotActivation(admin, pools, openPool) {
   await admin.query(
@@ -283,6 +284,7 @@ export async function exercisePilotActivation(context) {
   assert.ok(invite);
   assert.equal((await inbox.accept(second.token, invite)).status, 200);
   const secondRequest = (await inbox.list(second.token)).invitations[0].requestId;
+  await waitForEnrollmentReviewClock(admin, secondRequest);
   const secondReview = await verifyReviewer();
   const enrollmentProof = await createEnrollmentReviewEvidence(
     provider,

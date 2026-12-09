@@ -12,6 +12,7 @@ const resources = new Map(
     ['/pilot/county-access.js', ['county-access.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace', ['workspace.html', 'text/html; charset=utf-8']],
     ['/pilot/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']],
+    ['/pilot/workspace-parcels.js', ['workspace-parcels.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace-access.js', ['workspace-access.js', 'text/javascript; charset=utf-8']],
     ['/pilot/auth.js', ['auth.js', 'text/javascript; charset=utf-8']],
     ['/pilot/activation', ['activation.html', 'text/html; charset=utf-8']],

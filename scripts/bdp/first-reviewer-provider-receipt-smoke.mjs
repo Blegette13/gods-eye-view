@@ -88,7 +88,8 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.enrollment_reviewer_authorities')).rows[0].n, 0);
 }
 
-async function exerciseReceipts(context, enrollment, pilot, delivery, activation, workspace, countyAccess) {
+async function exerciseReceipts(context, stages) {
+  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup } = stages;
   const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
@@ -108,6 +109,7 @@ async function exerciseReceipts(context, enrollment, pilot, delivery, activation
     if (activation) await activation.installPilotActivation(admin, pools, openPool);
     if (workspace) await workspace.installPilotWorkspace(admin, pools, openPool);
     if (countyAccess) await countyAccess.installPilotCountyAccess(admin, pools, openPool);
+    if (parcelLookup) await parcelLookup.installPilotParcelSearch(admin);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
@@ -170,7 +172,7 @@ async function exerciseReceipts(context, enrollment, pilot, delivery, activation
     const enrolledContext = { ...context, admin, pools, tokens, raceSingleCommit };
     let verifyRevoked;
     if (delivery) {
-      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess }));
+      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess, parcelLookup }));
       verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, afterActivation);
     } else if (enrollment) {
       const prepare = pilot ? state => pilot.exercisePilotInvitations(state, pilotOwner) : undefined;
@@ -212,19 +214,27 @@ function dockerProof(mode) {
 }
 
 export async function runFirstReviewerProviderProof(args) {
-  const mode = ['--enroll-suspended','--pilot-invitations','--invitation-delivery','--pilot-activation','--pilot-workspace','--pilot-county-access'].includes(args.at(-1)) ? args.at(-1) : null;
+  const modes = ['--enroll-suspended', '--pilot-invitations', '--invitation-delivery', '--pilot-activation',
+    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search'];
+  const mode = modes.includes(args.at(-1)) ? args.at(-1) : null;
   const base = mode ? args.slice(0, -1) : args;
   if (base.length === 1 && base[0] === '--disposable-only') return dockerProof(mode);
   if (base.length !== 4 || base[0] !== '--disposable-only' || base[1] !== '--native') {
-    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [--enroll-suspended | --pilot-invitations | --invitation-delivery | --pilot-activation | --pilot-workspace | --pilot-county-access]');
+    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [' + modes.join(' | ') + ']');
   }
   const enrollment = mode ? await import('./suspended-enrollment-scenario.mjs') : null;
-  const countyAccess = mode === '--pilot-county-access' ? await import('./pilot-county-access-scenario.mjs') : null;
+  const parcelLookup = mode === '--pilot-parcel-search' ? await import('./pilot-parcel-search-scenario.mjs') : null;
+  const countyAccess = (parcelLookup || mode === '--pilot-county-access') ? await import('./pilot-county-access-scenario.mjs') : null;
   const workspace = (countyAccess || mode === '--pilot-workspace') ? await import('./pilot-workspace-scenario.mjs') : null;
   const activation = (workspace || mode === '--pilot-activation') ? await import('./pilot-activation-scenario.mjs') : null;
   const delivery = (activation || mode === '--invitation-delivery') ? await import('./invitation-delivery-scenario.mjs') : null;
   const pilot = (delivery || mode === '--pilot-invitations') ? await import('./pilot-invitation-scenario.mjs') : null;
-  await runDisposableCustodianProvider([base[0], base[2], base[3]], context => exerciseReceipts(context, enrollment, pilot, delivery, activation, workspace, countyAccess));
+  await runDisposableCustodianProvider([base[0], base[2], base[3]], context =>
+    exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup }));
+  if (parcelLookup) {
+    console.log('PASS C14B2C3K: the member found sample parcels by exact ID and street address in assigned counties. Withdrawing the sample catalog hid results. Removing county access blocked the next search.');
+    return;
+  }
   if (countyAccess) {
     console.log('PASS C14B2C3J: the owner designated a county manager. The member saw assigned counties by name. Removing the manager blocked further changes. Zero allowed counties at the end.');
     return;

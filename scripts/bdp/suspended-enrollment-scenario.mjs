@@ -10,6 +10,16 @@ const fixtureSql = name => readFileSync(new URL('../../server/standalone/sql/' +
 const approveSql = 'SELECT ldos_enrollment.approve_suspended($1,$2) AS receipt';
 const executeSql = 'SELECT ldos_enrollment.enroll_suspended($1,$2) AS subject';
 
+export async function waitForEnrollmentReviewClock(admin, request) {
+  // Provider MFA timestamps have whole-second precision. Start verification after the saved request.
+  const result = await admin.query(
+    "SELECT pg_sleep(greatest(0,extract(epoch FROM date_trunc('second',created_at)+interval '1 second'-clock_timestamp()))) " +
+      'FROM ldos_app_auth.enrollment_requests WHERE request_id=$1',
+    [request],
+  );
+  assert.equal(result.rowCount, 1);
+}
+
 export async function installEnrollmentRoles(admin, pools, openPool) {
   const reviewerPassword = secret();
   const writerPassword = secret();
@@ -93,6 +103,7 @@ export async function exerciseSuspendedEnrollment(context, prepareInvitations = 
   assert.equal(await evidence(tokens.get('candidate'), request), null, 'the bootstrap MFA predates the enrollment request');
   assert.equal(await evidence(tokens.get('security'), request), null);
 
+  await waitForEnrollmentReviewClock(admin, own);
   let reviewerToken = await verifyReviewer();
   assert.equal(await evidence(reviewerToken, self), null, 'applicant cannot review their own request');
   assert.equal(await evidence(reviewerToken, own), null, 'invitation issuer cannot approve that invitation');

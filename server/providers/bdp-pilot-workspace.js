@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createPilotMemberMfaVerifier, isCustodianUuid } from './bdp-custodian-assurance.js';
+import { createPilotParcelSearch } from './bdp-pilot-parcel-search.js';
 import {
   confirmedSupabaseSubject,
   readSupabaseAuthJson,
@@ -24,7 +25,7 @@ function forget(map, key) {
 
 // Both scratch-only connections (Auth and PostgreSQL) are supplied by the loopback host.
 // Public methods accept only the browser credentials necessary for their own operation.
-export function createPilotWorkspace({ provider, pool, sessionKey }) {
+export function createPilotWorkspace({ provider, pool, sessionKey, parcelSearch = false }) {
   const config = resolveSupabaseAuthConfig(provider);
   if (!Buffer.isBuffer(sessionKey) || sessionKey.length !== 32)
     throw new TypeError('A 32-byte workspace session key is required');
@@ -80,6 +81,25 @@ export function createPilotWorkspace({ provider, pool, sessionKey }) {
       if (error?.code !== '40001') throw error;
       return pool.query(sql, values);
     }
+  }
+
+  async function readMember(raw, sql, parameters = []) {
+    const digest = handleDigest(raw);
+    const entry = sessions.get(digest);
+    if (!entry) return null;
+    const evidence = await entry.verify(entry.accessToken);
+    if (!evidence || evidence.issuer !== issuer) return null;
+    const { rows } = await query(sql, [
+      digest,
+      evidence.subject,
+      issuer,
+      evidence.sessionDigest,
+      ...parameters,
+    ]);
+    if (rows.length !== 1 || !(rows[0]?.expires_at instanceof Date)) return null;
+    const expiresAt = Math.min(rows[0].expires_at.getTime(), evidence.expiresAt * 1000);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || sessions.get(digest) !== entry) return null;
+    return { row: rows[0], expiresAt };
   }
 
   async function eligible(token) {
@@ -185,26 +205,9 @@ export function createPilotWorkspace({ provider, pool, sessionKey }) {
       return { status: 200, handle, expiry };
     },
     async status(raw) {
-      const digest = handleDigest(raw);
-      const entry = sessions.get(digest);
-      if (!entry) return { status: 401 };
-      const evidence = await entry.verify(entry.accessToken);
-      if (!evidence || evidence.issuer !== issuer) return { status: 401 };
-      const { rows } = await query('SELECT * FROM ldos_workspace.member_status($1,$2,$3,$4)', [
-        digest,
-        evidence.subject,
-        issuer,
-        evidence.sessionDigest,
-      ]);
-      const row = rows[0];
-      if (
-        rows.length !== 1 ||
-        !isCustodianUuid(row?.application_reference) ||
-        !Number.isFinite(row.expires_at?.getTime()) ||
-        row.expires_at.getTime() <= Date.now() ||
-        sessions.get(digest) !== entry
-      )
-        return { status: 401 };
+      const member = await readMember(raw, 'SELECT * FROM ldos_workspace.member_status($1,$2,$3,$4)');
+      if (!member || !isCustodianUuid(member.row.application_reference)) return { status: 401 };
+      const { row, expiresAt } = member;
       if (
         !Array.isArray(row.counties) ||
         !row.counties.every(
@@ -219,11 +222,13 @@ export function createPilotWorkspace({ provider, pool, sessionKey }) {
       return {
         status: 200,
         applicationReference: row.application_reference,
-        expiresAt: new Date(Math.min(row.expires_at.getTime(), evidence.expiresAt * 1000)).toISOString(),
+        expiresAt: new Date(expiresAt).toISOString(),
         assignedCounties: row.counties.length,
         counties: row.counties,
+        ...(parcelSearch === true && { parcelSearchAvailable: true }),
       };
     },
+    ...(parcelSearch === true && { search: createPilotParcelSearch(readMember) }),
     async logout(raw) {
       const digest = handleDigest(raw);
       if (digest) {

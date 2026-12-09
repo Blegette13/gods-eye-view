@@ -22,6 +22,7 @@ import {
 } from '../../server/providers/bdp-suspended-enrollment.js';
 import { createPilotActivation } from '../../server/providers/bdp-pilot-activation.js';
 import { startDisposableInvitationInbox } from '../../server/standalone/pilot-invitation-inbox-dev.mjs';
+import { waitForEnrollmentReviewClock } from './suspended-enrollment-scenario.mjs';
 
 export async function installRecipientInbox(admin, pools, openPool) {
   await admin.query(
@@ -391,6 +392,7 @@ export async function exerciseInvitationDelivery(
     assert.equal(requests.rows[0].invitation_sponsor, owner.subject);
     const request = requests.rows[0].request_id;
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.accounts')).rows[0].n, 0);
+    await waitForEnrollmentReviewClock(admin, request);
     const enrollmentToken = await verifyReviewer();
     const proof = await createEnrollmentReviewEvidence(
       provider,
