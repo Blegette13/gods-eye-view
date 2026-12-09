@@ -113,3 +113,5 @@ Windows confirmed the assigned member found San Antonio City Hall by BCAD proper
 Windows confirmed **PASS C14B2C3M** at `f717b50` on December 9, 2026. The saved Bexar parcel survived sign-out and reopened after a fresh sign-in. The other account’s shortlist stayed private, and source withdrawal and county removal each blocked access. [Windows shortlist result](STEP-40C-62D-C14B2C3M-PILOT-SAVED-PARCELS.md)
 
 For the C14-C review before a persistent local migration, the C10 recovery snapshot predates installation of the gateway login in C11. C12 verified that login on the local development database. The recovery rehearsal therefore needs a fresh database backup and role snapshot that include the installed configuration, with the restore tested separately from the working database. [C10 recovery record](STEP-40C-62D-C10-PROTECTED-LOCAL-RECOVERY.md) · [C12 installed configuration](STEP-40C-62D-C12-REAL-PERSISTENT-AUTH-PG-DRIVER.md)
+
+The Windows recovery command captures the current database and role definitions, saves an encrypted copy and verifies it in a temporary PostgreSQL 17 instance. [Run the C14-C recovery rehearsal](STEP-40C-62D-C14C-LOCAL-RECOVERY.md)
