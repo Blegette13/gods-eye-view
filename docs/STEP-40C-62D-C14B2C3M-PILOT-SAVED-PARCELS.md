@@ -24,3 +24,5 @@ With Docker Desktop running, paste this block into PowerShell Window 2.
 ```
 
 Windows retrieves the public San Antonio City Hall example, then uses those replies with temporary accounts and PostgreSQL 17. Saved IDs survive sign-out within this database. Each run starts with a new disposable database. The check covers duplicate saves, a fresh sign-in and lookup, account separation, pagination, removal, source withdrawal and loss of county access. A successful run ends with **PASS C14B2C3M**.
+
+On December 9, 2026, the operator reported **PASS C14B2C3M** on Windows at `f717b50`. The member saved one Bexar parcel, signed out, signed back in and reopened it. Another account’s shortlist stayed private. Withdrawing the source and removing the member’s Bexar access each blocked access.
