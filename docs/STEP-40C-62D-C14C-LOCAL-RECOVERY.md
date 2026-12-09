@@ -25,3 +25,7 @@ The recovery file contains the two SQL exports in restore order, encrypted with 
 The restore uses the working container’s exact PostgreSQL image in a separate temporary container with isolated networking and memory-backed storage. PostgreSQL creates its bootstrap `postgres` role during initialization. The replay skips that one duplicate creation statement and applies the original role attributes and grants. The runner then checks the restored ledger, the gateway membership and the reader’s permissions. Docker removes the temporary container when it exits.
 
 This is the recovery evidence for the C14-C review. Persistent migration SQL, credential rotation and approval to change the working database are separate items in that review.
+
+## Windows result
+
+On December 9, 2026, the operator's Windows checkout at `fd9e300` reported `running / healthy`, wrote the encrypted recovery copy and passed **C14-C recovery**. A separate PostgreSQL 17 instance restored the database and role definitions and verified the gateway and reader permissions. The archive stays with the Windows operator. The [local enrollment schema review](STEP-40C-62D-C14C-LOCAL-ENROLLMENT-SCHEMA.md) describes the proposed first persistent change.

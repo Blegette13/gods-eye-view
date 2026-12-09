@@ -14,7 +14,7 @@ const installed = extractC11Postflight(
   readFileSync(new URL('./app-auth-dev-gateway-provision.ps1', import.meta.url), 'utf8'),
 );
 const ownerCheck = primary + '\n' + installed;
-const readerCheck =
+export const readerCheck =
   'BEGIN READ ONLY; SET LOCAL ROLE ldos_auth_account_reader;\n' +
   AUTH_DEV_ROLE_SWITCH_ATTEST_SQL +
   ';\nROLLBACK;';
@@ -33,7 +33,7 @@ function command(stage, program, args, input, env = process.env) {
   return result.stdout;
 }
 
-function localDocker() {
+export function localDocker() {
   let host = process.env.DOCKER_HOST;
   if (!host || process.env.DOCKER_CONTEXT) {
     const name = command('Docker context lookup', 'docker', ['context', 'show']).toString().trim();
@@ -55,7 +55,7 @@ function localDocker() {
   return (stage, args, input) => command(stage, 'docker', ['--host', host, ...args], input, env);
 }
 
-function identifySource(docker) {
+export function identifySource(docker) {
   const format = [
     '{{.Id}}',
     '{{.Image}}',
@@ -89,6 +89,10 @@ function identifySource(docker) {
 function verifyOwner(lines) {
   if (lines.length !== 2 || lines[0] !== 't') throw new Error('PostgreSQL 17 owner check failed');
   verifyC12Postflight(lines[1]);
+}
+
+export function verifyReader(result, failure = 'account-reader privileges differ') {
+  if (result !== Array(19).fill('t').join('|')) throw new Error(failure);
 }
 
 function comparableRoles(sql) {
@@ -220,7 +224,7 @@ export function restoreInSeparateCluster(docker, imageId, archive) {
   const lines = output.toString().trim().split(/\r?\n/);
   const reader = lines.pop();
   verifyOwner(lines);
-  if (reader !== Array(19).fill('t').join('|')) throw new Error('restored account-reader privileges differ');
+  verifyReader(reader, 'restored account-reader privileges differ');
 }
 
 export function runRecoveryDrill(args) {
