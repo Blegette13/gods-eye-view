@@ -1,5 +1,5 @@
 export async function workspaceRequest(operation = '', { token, body, signal } = {}) {
-  const timeout = AbortSignal.timeout(10000);
+  const timeout = AbortSignal.timeout(operation === 'search-bexar' ? 35000 : 10000);
   const response = await fetch('/api/pilot/workspace' + (operation ? '/' + operation : ''), {
     method: operation ? 'POST' : 'GET',
     credentials: 'same-origin',

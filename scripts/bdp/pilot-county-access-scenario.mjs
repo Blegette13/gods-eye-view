@@ -29,6 +29,7 @@ export async function exercisePilotCountyAccess({
   memberStatus,
   parcelChecks,
   exerciseParcelScreen,
+  bexarChecks, exerciseBexarScreen,
 }) {
   const { owner, ownerToken, sponsor, teamToken, enrollmentToken, invitations } = countyActors;
   async function api(path, token, body) {
@@ -139,6 +140,7 @@ export async function exercisePilotCountyAccess({
   ]);
   assert.deepEqual(contenders.map((r) => r.status).sort(), [200, 409]);
   if (parcelChecks) await parcelChecks.secondCounty();
+  if (bexarChecks) await bexarChecks.assigned();
   await checkCounties([
     { fips: '48029', name: 'Bexar' },
     { fips: '48453', name: 'Travis' },
@@ -189,7 +191,11 @@ export async function exercisePilotCountyAccess({
   ]);
   assert.equal((await api(travis + '/revoke', ownerToken, operation(1))).status, 200);
   if (parcelChecks) await parcelChecks.denied('48453');
-  assert.equal((await api(bexar + '/revoke', ownerToken, operation(1))).status, 200);
+  const removeBexar = async () => assert.equal((await api(bexar + '/revoke', ownerToken, operation(1))).status, 200);
+  if (bexarChecks) {
+    await bexarChecks.duringRemoval(removeBexar);
+    await bexarChecks.denied();
+  } else await removeBexar();
   await checkCounties([]);
   assert.equal((await api(manager + '/designate', ownerToken, appointment)).status, 200);
   assert.equal((await api('', teamToken)).status, 403); // A stale receipt never reappoints the manager.
@@ -213,6 +219,7 @@ export async function exercisePilotCountyAccess({
       memberDevice,
       countyActors,
       exerciseParcelScreen,
+      exerciseBexarScreen,
       executablePath: process.env.LDOS_FIXTURE_CHROMIUM,
     });
     await checkCounties([]);

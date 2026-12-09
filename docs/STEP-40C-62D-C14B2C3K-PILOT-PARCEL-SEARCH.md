@@ -34,3 +34,5 @@ With Docker Desktop running, paste the block into PowerShell Window 2.
 ```
 
 The final line starts with `PASS C14B2C3K`. The fixture creates its own PostgreSQL 17 database, identity provider and sample records. It checks an ID shared by two counties, multiple accounts at one address, an unavailable catalog, account suspension and county removal. A native proof with `LDOS_FIXTURE_CHROMIUM` also checks the member’s form, late replies, the Dallas district lookup link and the screen after a county is removed.
+
+Windows confirmed the ID and address lookups, withdrawal of the sample catalog and removal of county access at commit `af6ba65`. [Live Bexar lookup](STEP-40C-62D-C14B2C3L-BEXAR-LIVE-LOOKUP.md)

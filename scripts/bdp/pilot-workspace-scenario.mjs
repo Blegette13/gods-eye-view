@@ -162,6 +162,7 @@ export async function exercisePilotWorkspace({
   countyAccess,
   countyActors,
   parcelLookup,
+  bexar,
 }) {
   let verifiedIssue;
   const observedPool = {
@@ -170,11 +171,14 @@ export async function exercisePilotWorkspace({
       return pools.workspace.query(sql, values);
     },
   };
+  const publicSource = bexar?.observePublicSource(bexar.publicFetch);
   const workspace = createPilotWorkspace({
     provider: fixtureProvider(provider, authOrigin),
     pool: observedPool,
     sessionKey: randomBytes(32),
     parcelSearch: Boolean(parcelLookup),
+    bexarLive: Boolean(bexar),
+    publicParcelFetch: publicSource?.fetch,
   });
   const app = await startDisposableInvitationInbox({
     workspace,
@@ -316,6 +320,10 @@ export async function exercisePilotWorkspace({
       pools,
       lookup: (body) => api('search', { cookie: cookie2, body }),
     });
+    const bexarChecks = bexar?.createBexarChecks({
+      admin, pools, source: publicSource, api: (body) => api('search-bexar', { cookie: cookie2, body }),
+    });
+    if (bexarChecks) await bexarChecks.denied();
     if (parcelChecks) await parcelChecks.denied('48453');
     const checkSuspendedCounties =
       countyAccess &&
@@ -330,6 +338,7 @@ export async function exercisePilotWorkspace({
         countyActors,
         parcelChecks,
         exerciseParcelScreen: parcelLookup?.exerciseParcelScreen,
+        bexarChecks, exerciseBexarScreen: bexar?.exerciseBexarScreen,
         memberStatus: async () => (await api('', { cookie: cookie2 })).json(),
       }));
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='suspended' WHERE subject=$1", [

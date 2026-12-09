@@ -21,12 +21,17 @@ export function connectParcelSearch(request, refreshAccess) {
   const message = el('parcel-message'),
     results = el('parcel-results'),
     link = el('district-search');
-  let active;
+  const source = el('parcel-source'),
+    dates = el('parcel-dates');
+  let active,
+    bexarLive = false;
+  const live = () => bexarLive && counties.value === '48029' && source.value === 'live';
   function clearResults() {
     active?.abort();
     active = null;
     results.replaceChildren();
     message.textContent = '';
+    dates.textContent = '';
     el('find-parcel').disabled = false;
   }
   function reset() {
@@ -35,35 +40,50 @@ export function connectParcelSearch(request, refreshAccess) {
     counties.replaceChildren();
     term.value = '';
     by.value = 'id';
+    bexarLive = false;
+    el('parcel-source-label').hidden = el('parcel-credit').hidden = true;
     link.removeAttribute('href');
     link.textContent = '';
   }
   function selectionChanged() {
     clearResults();
+    el('parcel-source-label').hidden = !(bexarLive && counties.value === '48029');
+    el('parcel-credit').hidden = !live();
+    el('parcel-description').textContent = live()
+      ? 'Look up a Bexar property ID or street address. Each search reads the published San Antonio GIS layer.'
+      : 'Search sample records here, or open the appraisal district’s search for live records.';
+    el('try-sample').textContent = live() ? 'Try San Antonio City Hall' : 'Try a sample ID';
+    results.setAttribute('aria-label', live() ? 'Matching public parcels' : 'Matching sample parcels');
     const url = districtSearchUrl(counties.value, by.value);
     if (url) {
       link.href = url;
       link.textContent = 'Open ' + counties.selectedOptions[0].textContent + ' appraisal district search';
     }
-    el('parcel-term-label').textContent = by.value === 'id' ? 'Parcel or account ID' : 'Full street address';
-    term.maxLength = by.value === 'id' ? 80 : 120;
+    el('parcel-term-label').textContent =
+      by.value === 'id' ? (live() ? 'BCAD property ID' : 'Parcel or account ID') : 'Full street address';
+    term.maxLength = live() ? (by.value === 'id' ? 10 : 60) : by.value === 'id' ? 80 : 120;
   }
-  counties.onchange = by.onchange = () => {
+  source.onchange = by.onchange = () => {
     term.value = '';
     selectionChanged();
+  };
+  counties.onchange = () => {
+    source.value = 'live';
+    by.onchange();
   };
   term.oninput = clearResults;
   async function search() {
     clearResults();
-    const county = counties.value,
+    const isLive = live(),
+      county = counties.value,
       value = term.value.trim();
     if (!districtSearchUrl(county, by.value) || !value) return;
     const controller = new AbortController();
     active = controller;
     el('find-parcel').disabled = true;
-    message.textContent = 'Searching sample records…';
+    message.textContent = isLive ? 'Searching Bexar public records…' : 'Searching sample records…';
     try {
-      const { status, data } = await request('search', {
+      const { status, data } = await request(isLive ? 'search-bexar' : 'search', {
         body: { county, by: by.value, term: value },
         signal: controller.signal,
       });
@@ -76,17 +96,27 @@ export function connectParcelSearch(request, refreshAccess) {
         message.textContent = 'Check the ID or enter the full street address.';
         return;
       }
-      if (status !== 200 || data.county !== county || data.source !== 'sample')
+      if (status !== 200 || data.county !== county || data.source !== (isLive ? 'bexar-public' : 'sample'))
         throw new Error('Search unavailable');
+      if (isLive) {
+        dates.textContent =
+          'Dataset published ' +
+          data.published +
+          '. Retrieved ' +
+          new Date(data.retrievedAt).toLocaleString() +
+          '. The date of the individual record is unknown.';
+      }
       if (data.state === 'unavailable')
         message.textContent =
           'Sample records are unavailable for this county. Use the district search for live records.';
       else if (data.state === 'no_match')
-        message.textContent =
-          'No match in this county’s sample records. Try the district search for live records.';
+        message.textContent = isLive
+          ? 'No match in the published Bexar layer. Check the spelling or try the district search.'
+          : 'No match in this county’s sample records. Try the district search for live records.';
       else if (data.state === 'refine')
-        message.textContent =
-          'More than 10 sample records share this address. Search by parcel or account ID.';
+        message.textContent = isLive
+          ? 'More than 10 public records share this address. Search by BCAD property ID.'
+          : 'More than 10 sample records share this address. Search by parcel or account ID.';
       else if (data.state === 'matches' && Array.isArray(data.records) && data.records.length) {
         results.replaceChildren(
           ...data.records.map((record) => {
@@ -100,12 +130,15 @@ export function connectParcelSearch(request, refreshAccess) {
           }),
         );
         message.textContent =
-          data.records.length === 1
-            ? '1 sample record found.'
-            : data.records.length + ' sample records found.';
+          data.records.length +
+          (isLive ? ' public' : ' sample') +
+          (data.records.length === 1 ? ' record found.' : ' records found.');
       } else throw new Error('Invalid response');
     } catch {
-      if (controller === active) message.textContent = 'Parcel search is unavailable. Try again.';
+      if (controller === active)
+        message.textContent = isLive
+          ? 'Bexar public records are unavailable. Try again or open the appraisal district search.'
+          : 'Parcel search is unavailable. Try again.';
     } finally {
       if (controller === active) {
         active = null;
@@ -120,14 +153,16 @@ export function connectParcelSearch(request, refreshAccess) {
   el('try-sample').onclick = () => {
     by.value = 'id';
     selectionChanged();
-    term.value = '00000000000000041';
+    term.value = live() ? '109766' : '00000000000000041';
     void search();
   };
   return {
     reset,
     clearResults,
-    setCounties(assignments) {
+    setCounties(assignments, enableBexar = false) {
       reset();
+      bexarLive = enableBexar;
+      source.value = 'live';
       for (const { fips, name } of assignments) {
         if (name && portals.has(fips)) counties.add(new Option(name + ' County', fips));
       }

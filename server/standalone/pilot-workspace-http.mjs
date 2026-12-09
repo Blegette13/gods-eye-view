@@ -9,6 +9,7 @@ const routes = new Map([
   ['/api/pilot/workspace/confirm', ['POST', 'confirm', ['attempt', 'code']]],
   ['/api/pilot/workspace/logout', ['POST', 'logout', []]],
   ['/api/pilot/workspace/search', ['POST', 'search', ['county', 'by', 'term']]],
+  ['/api/pilot/workspace/search-bexar', ['POST', 'searchBexar', ['county', 'by', 'term']]],
 ]);
 
 export async function readPilotBody(req, fields, maxBytes = 256) {
@@ -46,7 +47,8 @@ export async function readPilotBody(req, fields, maxBytes = 256) {
 export async function serveWorkspace(req, res, origin, workspace, json) {
   const route = routes.get(req.url);
   if (!route || req.method !== route[0]) return json(404);
-  if (route[1] === 'search' && typeof workspace.search !== 'function') return json(404);
+  const isSearch = route[1] === 'search' || route[1] === 'searchBexar';
+  if (isSearch && typeof workspace[route[1]] !== 'function') return json(404);
   const source = req.headersDistinct.origin ?? [];
   if (
     source.length > 1 ||
@@ -64,14 +66,14 @@ export async function serveWorkspace(req, res, origin, workspace, json) {
   const values = req.headersDistinct.authorization ?? [];
   const token = values.length === 1 && values[0].startsWith('Bearer ') ? values[0].slice(7) : null;
   const operation = route[1];
-  if (operation === 'status' || operation === 'logout' || operation === 'search') {
+  if (operation === 'status' || operation === 'logout' || isSearch) {
     if (values.length) return json(400);
-    if (operation === 'search' && !raw) return json(401);
+    if (isSearch && !raw) return json(401);
   } else if (!validSupabaseAccessToken(token)) return json(401);
-  const body = await readPilotBody(req, route[2], operation === 'search' ? 1024 : 256);
+  const body = await readPilotBody(req, route[2], isSearch ? 1024 : 256);
   if (!body) return json(400);
-  if (operation === 'search') {
-    const { status, ...result } = await workspace.search(raw, body);
+  if (isSearch) {
+    const { status, ...result } = await workspace[operation](raw, body);
     return json(status, result);
   }
   if (operation === 'confirm') {

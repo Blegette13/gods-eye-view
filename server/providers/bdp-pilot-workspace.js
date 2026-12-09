@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createPilotMemberMfaVerifier, isCustodianUuid } from './bdp-custodian-assurance.js';
 import { createPilotParcelSearch } from './bdp-pilot-parcel-search.js';
+import { createBexarWorkspaceSearch } from './bdp-pilot-bexar-live.js';
 import {
   confirmedSupabaseSubject,
   readSupabaseAuthJson,
@@ -25,7 +26,14 @@ function forget(map, key) {
 
 // Both scratch-only connections (Auth and PostgreSQL) are supplied by the loopback host.
 // Public methods accept only the browser credentials necessary for their own operation.
-export function createPilotWorkspace({ provider, pool, sessionKey, parcelSearch = false }) {
+export function createPilotWorkspace({
+  provider,
+  pool,
+  sessionKey,
+  parcelSearch = false,
+  bexarLive = false,
+  publicParcelFetch = fetch,
+}) {
   const config = resolveSupabaseAuthConfig(provider);
   if (!Buffer.isBuffer(sessionKey) || sessionKey.length !== 32)
     throw new TypeError('A 32-byte workspace session key is required');
@@ -226,9 +234,14 @@ export function createPilotWorkspace({ provider, pool, sessionKey, parcelSearch 
         assignedCounties: row.counties.length,
         counties: row.counties,
         ...(parcelSearch === true && { parcelSearchAvailable: true }),
+        ...(parcelSearch === true &&
+          bexarLive === true &&
+          row.counties.some((c) => c.fips === '48029') && { bexarLiveAvailable: true }),
       };
     },
     ...(parcelSearch === true && { search: createPilotParcelSearch(readMember) }),
+    ...(parcelSearch === true &&
+      bexarLive === true && { searchBexar: createBexarWorkspaceSearch(readMember, publicParcelFetch) }),
     async logout(raw) {
       const digest = handleDigest(raw);
       if (digest) {

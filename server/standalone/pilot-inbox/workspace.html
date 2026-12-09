@@ -42,9 +42,17 @@
       </section>
       <section id="parcel-panel" hidden>
         <h2>Find a parcel</h2>
-        <p>Search sample records here, or open the appraisal district’s search for live records.</p>
+        <p id="parcel-description">
+          Search sample records here, or open the appraisal district’s search for live records.
+        </p>
         <form id="parcel-form" method="post" action="/pilot/workspace">
           <label>Assigned county<select id="parcel-county" required></select></label>
+          <label id="parcel-source-label" hidden
+            >Records<select id="parcel-source">
+              <option value="live">Bexar public parcel records</option>
+              <option value="sample">Fictional sample records</option>
+            </select></label
+          >
           <label
             >Search by<select id="parcel-by">
               <option value="id">Parcel or account ID</option>
@@ -62,6 +70,15 @@
         </form>
         <p id="parcel-message" role="status" aria-live="polite"></p>
         <ul id="parcel-results" aria-label="Matching sample parcels"></ul>
+        <p id="parcel-credit" hidden>
+          Bexar Appraisal District, published by City of San Antonio GIS.
+          <a
+            href="https://www.arcgis.com/home/item.html?id=72ec3aacab004c819e029669ff660c25"
+            target="_blank"
+            rel="noopener noreferrer"
+            >BCAD Parcels</a
+          >. <span id="parcel-dates"></span>
+        </p>
         <p><a id="district-search" target="_blank" rel="noopener noreferrer"></a></p>
       </section>
       <p id="status" role="status" aria-live="polite">Checking your session…</p>

@@ -53,7 +53,8 @@ async function load() {
       }
       el('assigned').replaceChildren(list);
     } else el('assigned').textContent = 'No counties assigned';
-    if (data.parcelSearchAvailable === true) parcelSearch.setCounties(data.counties);
+    if (data.parcelSearchAvailable === true)
+      parcelSearch.setCounties(data.counties, data.bexarLiveAvailable === true);
     el('expires').textContent = date(data.expiresAt);
     el('expires').title = data.expiresAt;
     el('member').hidden = false;

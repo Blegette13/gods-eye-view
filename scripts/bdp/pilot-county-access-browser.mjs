@@ -9,6 +9,7 @@ export async function exerciseCountyScreens({
   countyActors,
   executablePath,
   exerciseParcelScreen,
+  exerciseBexarScreen,
 }) {
   const browser = await puppeteer.launch({
     executablePath,
@@ -109,6 +110,7 @@ export async function exerciseCountyScreens({
       () => document.querySelector('#assigned').textContent === 'No counties assigned',
     );
     assert.equal(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (exerciseBexarScreen) await exerciseBexarScreen(ownerPage, memberPage);
     await memberPage.click('#logout');
     await memberPage.waitForSelector('#login:not([hidden])');
     await ownerPage.click('#signout');

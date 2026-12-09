@@ -105,3 +105,5 @@ Windows confirmed independent activation and reviewer revocation at `082b35a`. T
 Windows confirmed member sign-in, sign-out, factor removal, suspension and zero county grants at `d88c2cc`. The owner chose separate county-access designations. The owner and designated managers can change a member’s counties in the disposable pilot, and members see their current assignments by name. [Pilot county access and Windows verification](STEP-40C-62D-C14B2C3J-PILOT-COUNTY-ACCESS.md)
 
 Windows confirmed owner designation, member-visible counties, manager removal and zero final county grants at `f92c33a`. An assigned member can now search sample parcel records by ID or street address and open the official district search for live records. [Pilot parcel lookup and Windows verification](STEP-40C-62D-C14B2C3K-PILOT-PARCEL-SEARCH.md)
+
+Windows confirmed both sample lookup modes, catalog withdrawal and county removal at `af6ba65`. The Bexar pilot now supports a member-requested search of the city's published appraisal-district layer. [Public source, displayed fields and Windows verification](STEP-40C-62D-C14B2C3L-BEXAR-LIVE-LOOKUP.md)

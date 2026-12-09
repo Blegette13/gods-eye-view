@@ -89,7 +89,7 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
 }
 
 async function exerciseReceipts(context, stages) {
-  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup } = stages;
+  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup, bexar } = stages;
   const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
@@ -110,6 +110,7 @@ async function exerciseReceipts(context, stages) {
     if (workspace) await workspace.installPilotWorkspace(admin, pools, openPool);
     if (countyAccess) await countyAccess.installPilotCountyAccess(admin, pools, openPool);
     if (parcelLookup) await parcelLookup.installPilotParcelSearch(admin);
+    if (bexar) await bexar.installBexarLookup(admin);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
@@ -172,7 +173,7 @@ async function exerciseReceipts(context, stages) {
     const enrolledContext = { ...context, admin, pools, tokens, raceSingleCommit };
     let verifyRevoked;
     if (delivery) {
-      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess, parcelLookup }));
+      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess, parcelLookup, bexar }));
       verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, afterActivation);
     } else if (enrollment) {
       const prepare = pilot ? state => pilot.exercisePilotInvitations(state, pilotOwner) : undefined;
@@ -194,7 +195,7 @@ async function exerciseReceipts(context, stages) {
   }
 }
 
-function dockerProof(mode) {
+function dockerProof(mode, publicReplies) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const build = spawnSync('docker', ['build', '--quiet', '-'], {
     input: readFileSync(new URL('./first-reviewer-proof.Dockerfile', import.meta.url)), encoding: 'utf8',
@@ -206,31 +207,46 @@ function dockerProof(mode) {
   const mounts = ['package.json','node_modules','server','scripts/bdp','src/bdp/acquisition/session.js'].flatMap(path =>
     ['--mount', 'type=bind,source=' + join(root, path) + ',target=/app/' + path + ',readonly']);
   const entryArgs = mode
-    ? ['--disposable-only','--native','/usr/local/bin/fixture-auth','/opt/fixture-auth/migrations',mode] : [];
-  const run = spawnSync('docker', ['run','--rm','--network=none','--read-only','--user','postgres',
-    '--tmpfs','/tmp:rw,nosuid,nodev,mode=1777', ...mounts, image, ...entryArgs], { stdio: 'inherit', windowsHide: true });
+    ? ['--disposable-only','--native','/usr/local/bin/fixture-auth','/opt/fixture-auth/migrations',
+      ...(publicReplies ? ['--public-replies-stdin'] : []),mode] : [];
+  const run = spawnSync('docker', ['run','--rm',...(publicReplies ? ['-i'] : []),'--network=none','--read-only','--user','postgres',
+    '--tmpfs','/tmp:rw,nosuid,nodev,mode=1777', ...mounts, image, ...entryArgs], {
+    ...(publicReplies ? { input: publicReplies, stdio: ['pipe','inherit','inherit'] } : { stdio: 'inherit' }), windowsHide: true });
   if (run.error) throw run.error;
   if (run.status !== 0) throw new Error('Disposable provider and database proof failed');
 }
 
 export async function runFirstReviewerProviderProof(args) {
   const modes = ['--enroll-suspended', '--pilot-invitations', '--invitation-delivery', '--pilot-activation',
-    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search'];
+    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search', '--bexar-live-lookup'];
   const mode = modes.includes(args.at(-1)) ? args.at(-1) : null;
   const base = mode ? args.slice(0, -1) : args;
-  if (base.length === 1 && base[0] === '--disposable-only') return dockerProof(mode);
+  const bexar = mode === '--bexar-live-lookup' ? await import('./pilot-bexar-live-scenario.mjs') : null;
+  if (base.length === 1 && base[0] === '--disposable-only') {
+    const replies = bexar && await bexar.capturePublicReplies();
+    if (replies) console.log('Public source verified: San Antonio City Hall matched by BCAD property ID and street address.');
+    return dockerProof(mode, replies);
+  }
+  const stdin = bexar && base.length === 5 && base.at(-1) === '--public-replies-stdin';
+  if (stdin) base.pop();
   if (base.length !== 4 || base[0] !== '--disposable-only' || base[1] !== '--native') {
     throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [' + modes.join(' | ') + ']');
   }
   const enrollment = mode ? await import('./suspended-enrollment-scenario.mjs') : null;
-  const parcelLookup = mode === '--pilot-parcel-search' ? await import('./pilot-parcel-search-scenario.mjs') : null;
+  const parcelLookup = (bexar || mode === '--pilot-parcel-search') ? await import('./pilot-parcel-search-scenario.mjs') : null;
   const countyAccess = (parcelLookup || mode === '--pilot-county-access') ? await import('./pilot-county-access-scenario.mjs') : null;
   const workspace = (countyAccess || mode === '--pilot-workspace') ? await import('./pilot-workspace-scenario.mjs') : null;
   const activation = (workspace || mode === '--pilot-activation') ? await import('./pilot-activation-scenario.mjs') : null;
   const delivery = (activation || mode === '--invitation-delivery') ? await import('./invitation-delivery-scenario.mjs') : null;
   const pilot = (delivery || mode === '--pilot-invitations') ? await import('./pilot-invitation-scenario.mjs') : null;
+  const publicFetch = bexar && (stdin ? await bexar.readPublicReplies(process.stdin) : fetch);
   await runDisposableCustodianProvider([base[0], base[2], base[3]], context =>
-    exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup }));
+    exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup,
+      bexar: bexar && { ...bexar, publicFetch } }));
+  if (bexar) {
+    console.log('PASS C14B2C3L: the assigned member found San Antonio City Hall by property ID and street address. Withdrawing the source or removing Bexar access blocked an in-flight result.');
+    return;
+  }
   if (parcelLookup) {
     console.log('PASS C14B2C3K: the member found sample parcels by exact ID and street address in assigned counties. Withdrawing the sample catalog hid results. Removing county access blocked the next search.');
     return;
