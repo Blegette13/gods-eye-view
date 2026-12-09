@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  captureRecoverySnapshot,
   captureRecoverySql,
   restoreInSeparateCluster,
 } from '../../../scripts/bdp/app-auth-recovery-drill.mjs';
@@ -13,9 +14,9 @@ const db = Buffer.from(
   'CREATE DATABASE ldos_auth_dev;\nCREATE TABLE ldos_app_auth.accounts (subject uuid);\n',
 );
 
-function capture(roleCopies = [roles, roles], attestation = owner) {
+function source(roleCopies = [roles, roles], attestation = owner, schemas = []) {
   let reads = 0;
-  return captureRecoverySql((stage, args) => {
+  return (stage, args) => {
     assert.ok(args.includes('-w') && args.includes('ldos_auth_dev'));
     if (args[0] === 'psql') return Buffer.from(attestation);
     if (args[0] === 'pg_dumpall') {
@@ -23,14 +24,43 @@ function capture(roleCopies = [roles, roles], attestation = owner) {
       return Buffer.from(roleCopies[reads++]);
     }
     assert.equal(args[0], 'pg_dump');
+    if (args.includes('--schema-only')) {
+      assert.ok(args.includes('--schema=ldos_app_auth'));
+      return Buffer.from(schemas.shift());
+    }
     assert.ok(args.includes('--create'));
     return db;
-  });
+  };
 }
 
+const capture = (roleCopies, attestation) => captureRecoverySql(source(roleCopies, attestation));
+
+test('capture and restore compare the application DDL, including objects added after the first backup', () => {
+  const original = 'CREATE SCHEMA ldos_app_auth;\nCREATE TABLE ldos_app_auth.accounts (subject uuid);\n';
+  const enrolled = original + 'CREATE TABLE ldos_app_auth.enrollment_requests (id uuid);\n';
+  const wrap = (key, ddl) => '\\restrict ' + key + '\n' + ddl + '\\unrestrict ' + key + '\n';
+  const snapshot = (first, second = first) => captureRecoverySnapshot(source(
+    undefined, owner, [wrap('one', first), wrap('two', second)],
+  ));
+  const current = snapshot(enrolled);
+  assert.notEqual(snapshot(original).expectedSchema, current.expectedSchema);
+  assert.throws(() => snapshot(original, enrolled), /schema changed during capture/);
+  const body = enrolled + "CREATE FUNCTION note() RETURNS text LANGUAGE sql AS $$SELECT '\n\\restrict keep\n'$$;\n";
+  assert.throws(() => snapshot(body, body.replace('keep', 'changed')), /schema changed during capture/);
+
+  const restore = (ddl) => restoreInSeparateCluster((_stage, args) => {
+    assert.ok(args.includes('--schema-only') && args.includes('--schema=ldos_app_auth'));
+    return Buffer.from(owner + reader + '\nLDOS_SCHEMA_DUMP\n' + wrap('three', ddl));
+  }, 'image', current.sql, current.expectedSchema);
+  restore(enrolled);
+  assert.throws(() => restore(original), /restored application schema differs/);
+  assert.throws(() => restore(enrolled + 'REVOKE ALL ON SCHEMA ldos_app_auth FROM PUBLIC;\n'), /differs/);
+});
+
 test('the saved SQL preserves both exports when only generated psql keys change', () => {
-  const a = '\\restrict one\n' + roles + '\\unrestrict one\n';
-  const b = '\\restrict two\n' + roles + '\\unrestrict two\n';
+  const footer = '\n\n--\n-- PostgreSQL database cluster dump complete\n--\n\n';
+  const a = '\\restrict one\n' + roles + '\\unrestrict one' + footer;
+  const b = '\\restrict two\n' + roles + '\\unrestrict two' + footer;
   assert.deepEqual(capture([a, b]), Buffer.concat([Buffer.from(a + '\n'), db]));
 });
 

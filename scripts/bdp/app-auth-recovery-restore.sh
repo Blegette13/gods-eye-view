@@ -18,3 +18,8 @@ sed '0,/^CREATE ROLE postgres;$/ { /^CREATE ROLE postgres;$/d; }' |
 # Check the restored privileges under the original roles. Their passwords are outside this archive.
 psql -XqAtw -v ON_ERROR_STOP=1 -U postgres -d ldos_auth_dev -c "$1"
 psql -XqAtw -v ON_ERROR_STOP=1 -U postgres -d ldos_auth_dev -c 'SET SESSION AUTHORIZATION ldos_auth_gateway_login' -c "$2"
+shift 2
+if (( $# )); then
+  printf 'LDOS_SCHEMA_DUMP\n'
+  pg_dump -w -U postgres -d ldos_auth_dev "$@"
+fi

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -19,6 +20,7 @@ export const readerCheck =
   AUTH_DEV_ROLE_SWITCH_ATTEST_SQL +
   ';\nROLLBACK;';
 const sourceConnection = ['-h', '/var/run/postgresql', '-p', '5432', '-w', '-U', 'postgres'];
+const schemaDumpArgs = ['--schema-only', '--schema=ldos_app_auth', '--encoding=UTF8'];
 
 function command(stage, program, args, input, env = process.env) {
   // Keep archive bytes off the console and out of command-line arguments.
@@ -95,9 +97,15 @@ export function verifyReader(result, failure = 'account-reader privileges differ
   if (result !== Array(19).fill('t').join('|')) throw new Error(failure);
 }
 
-function comparableRoles(sql) {
-  // Recent PG17 clients generate a different psql restriction key for each dump.
-  return sql.toString('utf8').replace(/^\\(un)?restrict [a-zA-Z0-9]+\r?$/gm, '\\$1restrict');
+function comparableDump(sql) {
+  // Ignore the per-dump psql key on its two wrapper lines. Keep function bodies intact.
+  const text = sql.toString('utf8');
+  const opening = /^\\restrict ([a-zA-Z0-9]+)(?=\r?$)/m;
+  // pg_dumpall writes its final comment after the closing command.
+  const closing = /\n\\unrestrict ([a-zA-Z0-9]+)(?=(?:\r?\n(?:--[^\r\n]*)?)*$)/;
+  const key = opening.exec(text)?.[1];
+  if (!key || closing.exec(text)?.[1] !== key) return text;
+  return text.replace(opening, '\\restrict').replace(closing, '\n\\unrestrict');
 }
 
 export function captureRecoverySql(readSource) {
@@ -135,7 +143,7 @@ export function captureRecoverySql(readSource) {
     '--create',
     '--encoding=UTF8',
   ]);
-  const declarations = comparableRoles(before);
+  const declarations = comparableDump(before);
   if (
     declarations.match(/^CREATE ROLE postgres;$/gm)?.length !== 1 ||
     !/^CREATE ROLE ldos_auth_gateway_login;$/m.test(declarations) ||
@@ -145,10 +153,30 @@ export function captureRecoverySql(readSource) {
     throw new Error('the role snapshot did not match the installed configuration');
   if (!sql.includes('CREATE DATABASE ldos_auth_dev') || !sql.includes('CREATE TABLE ldos_app_auth.accounts'))
     throw new Error('the database export is missing the application ledger');
-  if (declarations !== comparableRoles(roles()))
+  if (declarations !== comparableDump(roles()))
     throw new Error('roles changed during capture; retry after changes finish');
   check();
   return Buffer.concat([before, Buffer.from('\n'), sql]);
+}
+
+function schemaDigest(dump) {
+  const ddl = comparableDump(dump);
+  if (!ddl.includes('CREATE SCHEMA ldos_app_auth;') || !ddl.includes('CREATE TABLE ldos_app_auth.accounts ('))
+    throw new Error('the schema export is missing the application ledger');
+  return createHash('sha256').update(ddl).digest('hex');
+}
+
+export function captureRecoverySnapshot(readSource) {
+  const readSchema = () => schemaDigest(readSource('application schema export', [
+    'pg_dump', ...sourceConnection, '-d', database, ...schemaDumpArgs,
+  ]));
+  const expectedSchema = readSchema();
+  const sql = captureRecoverySql(readSource);
+  if (readSchema() !== expectedSchema) {
+    sql.fill(0);
+    throw new Error('the application schema changed during capture');
+  }
+  return { sql, expectedSchema };
 }
 
 function protectBytes(mode, bytes) {
@@ -190,7 +218,7 @@ function saveAndReadBack(sql) {
   }
 }
 
-export function restoreInSeparateCluster(docker, imageId, archive) {
+export function restoreInSeparateCluster(docker, imageId, archive, expectedSchema) {
   const script = readFileSync(new URL('./app-auth-recovery-restore.sh', import.meta.url), 'utf8');
   const output = docker(
     'isolated PostgreSQL restore',
@@ -218,10 +246,19 @@ export function restoreInSeparateCluster(docker, imageId, archive) {
       'restore',
       ownerCheck,
       readerCheck,
+      ...(expectedSchema === undefined ? [] : schemaDumpArgs),
     ],
     archive,
   );
-  const lines = output.toString().trim().split(/\r?\n/);
+  let checks = output;
+  if (expectedSchema !== undefined) {
+    const marker = Buffer.from('\nLDOS_SCHEMA_DUMP\n');
+    const start = output.indexOf(marker);
+    if (start < 0 || schemaDigest(output.subarray(start + marker.length)) !== expectedSchema)
+      throw new Error('the restored application schema differs from the source');
+    checks = output.subarray(0, start);
+  }
+  const lines = checks.toString().trim().split(/\r?\n/);
   const reader = lines.pop();
   verifyOwner(lines);
   verifyReader(reader, 'restored account-reader privileges differ');
@@ -232,7 +269,7 @@ export function runRecoveryDrill(args) {
     throw new Error('run on the Windows development host with --rehearse-local-auth');
   const docker = localDocker();
   const { id, imageId } = identifySource(docker);
-  const sql = captureRecoverySql((stage, args) =>
+  const { sql, expectedSchema } = captureRecoverySnapshot((stage, args) =>
     docker(stage, [
       'exec',
       '-e',
@@ -247,10 +284,11 @@ export function runRecoveryDrill(args) {
   sql.fill(0);
   console.log('Encrypted recovery copy: ' + archive);
   try {
-    restoreInSeparateCluster(docker, imageId, recovered);
+    restoreInSeparateCluster(docker, imageId, recovered, expectedSchema);
   } finally {
     recovered.fill(0);
   }
+  console.log('Verified the restored ldos_app_auth schema against the source.');
   console.log(
     'PASS C14-C recovery: fresh database and role backup restored in a separate PostgreSQL 17 instance; gateway and reader permissions verified.',
   );

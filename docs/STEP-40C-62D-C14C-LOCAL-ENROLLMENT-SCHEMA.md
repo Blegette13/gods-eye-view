@@ -1,6 +1,6 @@
 # Local enrollment schema review
 
-The December 9 Windows recovery rehearsal at `fd9e300` passed. The next proposed change installs the first five enrollment tables in `ldos_auth_dev` on that PC. The new objects grant privileges only to their owner. Installation on the Windows database is awaiting operator approval. [Windows recovery result](STEP-40C-62D-C14C-LOCAL-RECOVERY.md)
+On December 9, 2026, the operator reported **PASS C14-C enrollment schema** for the installer from `bf70bff`. It installed five empty enrollment tables in the Windows `ldos_auth_dev` database and verified the gateway and reader permissions. The operator had already restored the database and roles in an independent PostgreSQL 17 instance. [Windows recovery result](STEP-40C-62D-C14C-LOCAL-RECOVERY.md)
 
 ## Exact scope
 
@@ -20,7 +20,7 @@ The installer requires the existing local Docker Desktop container, its Compose 
 
 ## Pilot approvals and writer credentials
 
-The operator confirmed that two people are available to approve the first real reviewer with independently controlled accounts and authenticators. Installing a reviewer later requires each person's request-bound approval for the same candidate. [First-reviewer approval workflow](STEP-40C-62D-C14B2C3D-REQUEST-BOUND-CUSTODIAN-APPROVALS.md)
+The operator indicated that two people could approve a future pilot reviewer with independently controlled accounts and authenticators. Live enrollment is on hold while the pilot has no participants. Installing a reviewer later requires each person's approval for the same candidate and request. [First-reviewer approval workflow](STEP-40C-62D-C14B2C3D-REQUEST-BOUND-CUSTODIAN-APPROVALS.md)
 
 Before enabling real enrollment, incorporate the pilot's later sponsor and activation definitions. They bind invitations to the sponsor's current designation, identify the sponsor on the request audit and record a separate activation receipt. The owner or a designated sponsor can invite. A different person reviews the applicant. The activation action requires fresh MFA. [Sponsor changes](../server/standalone/sql/landOsPilotInvitationSponsorsDisposable.sql) · [Activation changes](../server/standalone/sql/landOsPilotActivationDisposable.sql)
 
@@ -32,9 +32,9 @@ On an independent Linux PostgreSQL 17.12 instance, the rehearsal restored a synt
 
 Before commit, an error rolls back the transaction. After a lost connection, inspect the five catalog entries and the gateway permissions to determine whether the commit reached PostgreSQL. For reversal of an unused installation, obtain separate operator approval, lock the five tables together, check that each is empty, then remove exactly those tables and the two functions using `RESTRICT` in one transaction. The disposable rehearsal verified that this restored the baseline and that a dependent view blocked reversal. If the tables have acquired data or dependencies, retain them and use the verified recovery copy in a separate instance for comparison.
 
-## Windows operator action
+## Windows installation command of record
 
-With Docker Desktop running, use this block only when you approve installing the five empty enrollment tables and their checks in the local development database. Running the installer is the approval action for this change.
+The operator ran the opt-in installer with Docker Desktop running. The installation is complete on this database.
 
 ```powershell
 & {
@@ -46,4 +46,4 @@ With Docker Desktop running, use this block only when you approve installing the
 }
 ```
 
-Send the final `PASS C14-C enrollment schema` line. If the command stops, send its `STOP` line.
+The operator reported `PASS C14-C enrollment schema: five empty tables installed in local auth-dev. Gateway and reader permissions verified.`
