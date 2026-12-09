@@ -4,7 +4,7 @@ A signed-in pilot member with Bexar County access can save a parcel and return t
 
 1. Under **Find a parcel**, choose **Bexar public parcel records**. Search by BCAD property ID or street address, or choose **Try San Antonio City Hall**.
 2. Select **Save to shortlist** on the result. Saving City Hall twice leaves one entry for property ID `109766`.
-3. After signing in again, select **Open latest record** under **My parcel shortlist**. The workspace looks up the saved ID in the published source and displays the address and retrieval time returned by the new search. If the lookup fails or the record has disappeared, the workspace shows that outcome.
+3. After signing in again, select **Open latest record** under **My parcel shortlist**. The workspace looks up the saved ID in the published source and brings the returned parcel into view. You can read its address and the lookup time. If the record has disappeared or the lookup fails, the workspace brings the status message into view. Moving focus to another control while waiting keeps it there.
 4. Select **Remove** to take the ID off your list. A removal affects only the signed-in member’s list.
 
 The shortlist stores each BCAD property ID against the member’s provider issuer and account ID. The street address is read when the record is opened. The list shows up to 20 IDs per page in numerical order. Every list, save and removal checks the active session, the member’s current Bexar assignment and the local source release. Saving also requires an exact match from the public source and a database check that the assignment and source release still match the lookup.

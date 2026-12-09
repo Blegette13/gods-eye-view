@@ -95,7 +95,9 @@ button.secondary {
 }
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+#parcel-results li:focus-visible,
+#parcel-message:focus-visible {
   outline: 3px solid #1767a4;
   outline-offset: 3px;
 }

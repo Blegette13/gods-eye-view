@@ -137,7 +137,8 @@ export async function exerciseSavedScreen(page) {
   await page.reload();
   await page.waitForSelector(record, { visible: true });
   assert.equal(await page.$eval('#parcel-results', (e) => e.children.length), 0);
-  await page.click('button[aria-label="Open latest record for parcel 109766"]');
+  await page.focus('button[aria-label="Open latest record for parcel 109766"]');
+  await page.keyboard.press('Enter');
   await page.waitForFunction(
     () =>
       document.querySelector('#parcel-results li p')?.textContent ===
@@ -145,6 +146,13 @@ export async function exerciseSavedScreen(page) {
     { timeout: 40000 },
   );
   assert.equal(await page.$eval('#parcel-term', (e) => e.value), accountId);
+  assert.equal(
+    await page.$eval('#parcel-results li', (record) => {
+      const address = record.querySelector('p').getBoundingClientRect();
+      return document.activeElement === record && address.top >= 0 && address.bottom <= innerHeight;
+    }),
+    true,
+  );
   await page.click(remove);
   await page.waitForFunction(
     () => document.querySelector('#saved-message').textContent === 'Parcel 109766 removed.',

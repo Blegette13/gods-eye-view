@@ -37,8 +37,8 @@ export function connectParcelSearch(request, refreshAccess) {
     by.value = 'id';
     selectionChanged();
     term.value = id;
-    term.focus();
-    void search();
+    term.focus({ preventScroll: true });
+    void search({ focusResult: true });
   }
   function clearResults() {
     active?.abort();
@@ -87,7 +87,7 @@ export function connectParcelSearch(request, refreshAccess) {
     by.onchange();
   };
   term.oninput = clearResults;
-  async function search() {
+  async function search({ focusResult = false } = {}) {
     clearResults();
     const isLive = live(),
       county = counties.value,
@@ -159,6 +159,11 @@ export function connectParcelSearch(request, refreshAccess) {
       if (controller === active) {
         active = null;
         el('find-parcel').disabled = false;
+        if (focusResult && document.activeElement === term) {
+          const target = results.firstElementChild ?? message;
+          target.tabIndex = -1;
+          target.focus();
+        }
       }
     }
   }
