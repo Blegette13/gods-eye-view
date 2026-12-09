@@ -151,6 +151,22 @@ li small {
 .member-details dt {
   font-weight: 600;
 }
+.assigned-counties {
+  margin: 0;
+}
+.assigned-counties li {
+  border: 0;
+  padding: 0.2rem 0;
+}
+.county-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.county-row button {
+  flex-shrink: 0;
+}
 li a {
   display: inline-block;
   margin-top: 0.8rem;

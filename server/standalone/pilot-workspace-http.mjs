@@ -10,7 +10,7 @@ const routes = new Map([
   ['/api/pilot/workspace/logout', ['POST', 'logout', []]],
 ]);
 
-async function readBody(req, fields) {
+export async function readPilotBody(req, fields) {
   const length = req.headers['content-length'];
   if (req.headers['transfer-encoding']) return null;
   if (!fields.length) return !length || length === '0' ? {} : null;
@@ -65,7 +65,7 @@ export async function serveWorkspace(req, res, origin, workspace, json) {
   if (operation === 'status' || operation === 'logout') {
     if (values.length) return json(400);
   } else if (!validSupabaseAccessToken(token)) return json(401);
-  const body = await readBody(req, route[2]);
+  const body = await readPilotBody(req, route[2]);
   if (!body) return json(400);
   if (operation === 'confirm') {
     const result = await workspace.confirm(token, body.attempt, body.code, raw);

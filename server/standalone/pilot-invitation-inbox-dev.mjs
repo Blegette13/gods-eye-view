@@ -1,4 +1,5 @@
 import { serveWorkspace } from './pilot-workspace-http.mjs';
+import { serveCountyAccess } from './pilot-county-access-http.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { validSupabaseAccessToken } from '../providers/bdp-supabase-auth-user-verifier.js';
@@ -7,6 +8,8 @@ import { isCustodianUuid } from '../providers/bdp-custodian-assurance.js';
 const resources = new Map(
   [
     ['/pilot/invitations', ['index.html', 'text/html; charset=utf-8']],
+    ['/pilot/county-access', ['county-access.html', 'text/html; charset=utf-8']],
+    ['/pilot/county-access.js', ['county-access.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace', ['workspace.html', 'text/html; charset=utf-8']],
     ['/pilot/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace-access.js', ['workspace-access.js', 'text/javascript; charset=utf-8']],
@@ -25,6 +28,7 @@ export async function startDisposableInvitationInbox({
   inbox,
   activation,
   workspace,
+  countyAccess,
   authOrigin,
   publishableKey,
   port = 0,
@@ -59,6 +63,9 @@ export async function startDisposableInvitationInbox({
       try {
         if (!req.url.startsWith('/') || req.socket.remoteAddress !== '127.0.0.1' || req.headers.host !== host)
           return json(404);
+        if (req.url.startsWith('/api/pilot/county-access'))
+          return countyAccess ? await serveCountyAccess(req, origin, countyAccess, json) : json(404);
+        if (!countyAccess && req.url.startsWith('/pilot/county-access')) return json(404);
         if (req.url.startsWith('/api/pilot/workspace')) {
           if (!workspace) return json(404);
           return await serveWorkspace(req, res, origin, workspace, json);
@@ -116,7 +123,13 @@ export async function startDisposableInvitationInbox({
           : await inbox.accept(token, accept[1]);
         return json(
           status,
-          list && workspace && status === 200 ? { ...body, workspaceAvailable: true } : body,
+          list && status === 200
+            ? {
+                ...body,
+                ...(workspace && { workspaceAvailable: true }),
+                ...(countyAccess && { countyAccessAvailable: true }),
+              }
+            : body,
         );
       } catch {
         if (!res.headersSent) json(503);

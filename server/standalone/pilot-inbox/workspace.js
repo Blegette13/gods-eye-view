@@ -32,9 +32,21 @@ async function load() {
       el('status').textContent = 'Session expired. Sign in again.';
       return;
     }
+    if (!Array.isArray(data.counties) || data.counties.length !== data.assignedCounties)
+      throw new Error('County assignments unavailable');
     el('reference').textContent = data.applicationReference;
-    el('assigned').textContent =
-      data.assignedCounties === 0 ? 'No counties assigned' : String(data.assignedCounties);
+    if (data.counties.length) {
+      const list = document.createElement('ul');
+      list.className = 'assigned-counties';
+      for (const { name, fips } of data.counties) {
+        const item = document.createElement('li');
+        item.textContent = name
+          ? name + ' County (' + fips + ')'
+          : 'County ' + fips + ' (outside the pilot catalog)';
+        list.append(item);
+      }
+      el('assigned').replaceChildren(list);
+    } else el('assigned').textContent = 'No counties assigned';
     el('expires').textContent = date(data.expiresAt);
     el('expires').title = data.expiresAt;
     el('member').hidden = false;

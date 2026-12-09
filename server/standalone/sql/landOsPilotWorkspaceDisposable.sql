@@ -17,6 +17,11 @@ REVOKE ALL ON SCHEMA ldos_workspace FROM PUBLIC;
 CREATE ROLE ldos_workspace_owner NOLOGIN NOINHERIT;
 CREATE ROLE ldos_workspace_login LOGIN NOINHERIT;
 
+CREATE TABLE ldos_workspace.pilot_counties (
+  fips text PRIMARY KEY CHECK (fips ~ '^48[0-9]{3}$'),
+  name text NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 80)
+);
+
 ALTER TABLE ldos_app_auth.sessions
   ADD COLUMN pilot_issuer text,
   ADD COLUMN pilot_account_revision bigint CHECK (pilot_account_revision > 0),
@@ -93,7 +98,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION ldos_workspace.member_status(handle text,person uuid,project text,provider_binding text)
-RETURNS TABLE (application_reference uuid,expires_at timestamptz,assigned_counties integer)
+RETURNS TABLE (application_reference uuid,expires_at timestamptz,counties jsonb)
 LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE current_revision bigint;
 BEGIN
@@ -101,7 +106,9 @@ BEGIN
   current_revision := ldos_workspace.active_revision(person,project);
   IF current_revision IS NULL THEN RETURN; END IF;
   RETURN QUERY SELECT c.request_id,s.expires_at,
-    (SELECT count(*)::int FROM ldos_app_auth.county_grants g WHERE g.subject=s.subject AND g.grant_state='allowed')
+    coalesce((SELECT jsonb_agg(jsonb_build_object('fips',g.county_fips,'name',p.name) ORDER BY g.county_fips)
+      FROM ldos_app_auth.county_grants g LEFT JOIN ldos_workspace.pilot_counties p ON p.fips=g.county_fips
+      WHERE g.subject=s.subject AND g.grant_state='allowed'), '[]'::jsonb)
     FROM ldos_app_auth.sessions s JOIN ldos_enrollment.completed_activations c
       ON c.subject=s.subject AND c.issuer=s.pilot_issuer AND c.account_revision=s.pilot_account_revision
     WHERE s.session_digest=handle AND s.subject=person AND s.pilot_issuer=project AND s.pilot_provider_session=provider_binding
@@ -138,7 +145,8 @@ GRANT EXECUTE ON FUNCTION ldos_workspace.active_revision(uuid,text),ldos_enrollm
 GRANT SELECT(session_digest,subject,session_state,mfa_state,issued_at,expires_at,pilot_issuer,pilot_account_revision,pilot_provider_session),
   INSERT(session_digest,subject,session_state,mfa_state,issued_at,expires_at,pilot_issuer,pilot_account_revision,pilot_provider_session),
   UPDATE(session_state,mfa_state) ON ldos_app_auth.sessions TO ldos_workspace_owner;
-GRANT SELECT(subject,grant_state) ON ldos_app_auth.county_grants TO ldos_workspace_owner;
+GRANT SELECT(subject,county_fips,grant_state) ON ldos_app_auth.county_grants TO ldos_workspace_owner;
+GRANT SELECT ON ldos_workspace.pilot_counties TO ldos_workspace_owner;
 GRANT INSERT ON ldos_workspace.session_events TO ldos_workspace_owner;
 GRANT EXECUTE ON FUNCTION ldos_workspace.can_sign_in(uuid,text),ldos_workspace.sign_out(text),
   ldos_workspace.sign_in(uuid,text,text,timestamptz,timestamptz,text,text),ldos_workspace.member_status(text,uuid,text,text)

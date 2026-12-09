@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createPilotWorkspace } from '../../server/providers/bdp-pilot-workspace.js';
+import { PILOT_COUNTIES } from '../../src/bdp/acquisition/session.js';
 import { startDisposableInvitationInbox } from '../../server/standalone/pilot-invitation-inbox-dev.mjs';
 
 export async function installPilotWorkspace(admin, pools, openPool) {
@@ -10,6 +11,10 @@ export async function installPilotWorkspace(admin, pools, openPool) {
       new URL('../../server/standalone/sql/landOsPilotWorkspaceDisposable.sql', import.meta.url),
       'utf8',
     ),
+  );
+  await admin.query(
+    'INSERT INTO ldos_workspace.pilot_counties SELECT fips,name FROM jsonb_to_recordset($1) AS c(fips text,name text)',
+    [JSON.stringify(PILOT_COUNTIES)],
   );
   const password = randomBytes(32).toString('hex');
   await admin.query("ALTER ROLE ldos_workspace_login PASSWORD '" + password + "'");
@@ -154,6 +159,8 @@ export async function exercisePilotWorkspace({
   inbox,
   activation,
   enrollAuthenticator,
+  countyAccess,
+  countyActors,
 }) {
   let verifiedIssue;
   const observedPool = {
@@ -169,6 +176,10 @@ export async function exercisePilotWorkspace({
   });
   const app = await startDisposableInvitationInbox({
     workspace,
+    countyAccess: countyAccess?.createPilotCountyAccess({
+      provider,
+      pool: pools.county,
+    }),
     inbox,
     activation,
     authOrigin,
@@ -256,10 +267,11 @@ export async function exercisePilotWorkspace({
     const info = await inspect.json();
     assert.deepEqual(
       Object.keys(info).sort(),
-      ['applicationReference', 'assignedCounties', 'expiresAt'].sort(),
+      ['applicationReference', 'assignedCounties', 'counties', 'expiresAt'].sort(),
     );
     assert.equal(info.applicationReference, request);
     assert.equal(info.assignedCounties, 0);
+    assert.deepEqual(info.counties, []);
     assert.ok(Date.parse(info.expiresAt) > Date.now() && Date.parse(info.expiresAt) <= Date.now() + 900000);
     assert.equal(await count('ldos_app_auth.sessions'), 1);
     assert.equal(await count("ldos_workspace.session_events WHERE event='signed_in'"), 1);
@@ -289,10 +301,23 @@ export async function exercisePilotWorkspace({
     const cookie2 = sessionCookie(await api('confirm', { token: later, body: body2 }));
     assert.ok(cookie !== cookie2);
     assert.equal((await api('', { cookie: cookie2 })).status, 200);
+    const checkSuspendedCounties = countyAccess &&
+      await countyAccess.exercisePilotCountyAccess({
+        admin,
+        pools,
+        origin,
+        request,
+        first,
+        second,
+        memberDevice: alternate,
+        countyActors,
+        memberStatus: async () => (await api('', { cookie: cookie2 })).json(),
+      });
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='suspended' WHERE subject=$1", [
       first.subject,
     ]);
     assert.equal((await api('', { cookie: cookie2 })).status, 401);
+    if (checkSuspendedCounties) await checkSuspendedCounties();
     assert.equal((await api('options', { token: later })).status, 403);
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='active' WHERE subject=$1", [
       first.subject,
@@ -301,7 +326,14 @@ export async function exercisePilotWorkspace({
     assert.equal((await api('confirm', { token: later, body: body2 })).status, 403);
     assert.equal((await api('logout', { cookie: cookie2 })).status, 200);
     assert.equal(await count("ldos_app_auth.sessions WHERE session_state='active'"), 0);
-    assert.equal(await count('ldos_app_auth.county_grants'), 0);
+    assert.equal(
+      await count(
+        countyAccess
+          ? "ldos_app_auth.county_grants WHERE grant_state='allowed'"
+          : 'ldos_app_auth.county_grants',
+      ),
+      0,
+    );
   } finally {
     await app.close();
     workspace.close();

@@ -88,7 +88,7 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM ldos_app_auth.enrollment_reviewer_authorities')).rows[0].n, 0);
 }
 
-async function exerciseReceipts(context, enrollment, pilot, delivery, activation, workspace) {
+async function exerciseReceipts(context, enrollment, pilot, delivery, activation, workspace, countyAccess) {
   const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
@@ -107,6 +107,7 @@ async function exerciseReceipts(context, enrollment, pilot, delivery, activation
     if (delivery) await delivery.installRecipientInbox(admin, pools, openPool);
     if (activation) await activation.installPilotActivation(admin, pools, openPool);
     if (workspace) await workspace.installPilotWorkspace(admin, pools, openPool);
+    if (countyAccess) await countyAccess.installPilotCountyAccess(admin, pools, openPool);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
@@ -169,7 +170,8 @@ async function exerciseReceipts(context, enrollment, pilot, delivery, activation
     const enrolledContext = { ...context, admin, pools, tokens, raceSingleCommit };
     let verifyRevoked;
     if (delivery) {
-      verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, workspace?.exercisePilotWorkspace);
+      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess }));
+      verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, afterActivation);
     } else if (enrollment) {
       const prepare = pilot ? state => pilot.exercisePilotInvitations(state, pilotOwner) : undefined;
       verifyRevoked = await enrollment.exerciseSuspendedEnrollment(enrolledContext, prepare);
@@ -178,7 +180,8 @@ async function exerciseReceipts(context, enrollment, pilot, delivery, activation
     await assert.rejects(pools.executor.query(installSql, args), { code: '42501' });
     if (verifyRevoked) await verifyRevoked();
     const totals = await admin.query('SELECT (SELECT count(*)::int FROM ldos_app_auth.accounts) AS accounts,' +
-      '(SELECT count(*)::int FROM ldos_app_auth.sessions) AS sessions,(SELECT count(*)::int FROM ldos_app_auth.county_grants) AS grants');
+      '(SELECT count(*)::int FROM ldos_app_auth.sessions) AS sessions,(SELECT count(*)::int FROM ldos_app_auth.county_grants' +
+      (countyAccess ? " WHERE grant_state='allowed'" : '') + ') AS grants');
     assert.equal(totals.rows[0].accounts, activation ? 2 : enrollment ? 1 : 0);
     assert.equal(totals.rows[0].grants, 0);
     if (workspace) assert.ok(totals.rows[0].sessions >= 2);
@@ -198,7 +201,7 @@ function dockerProof(mode) {
   if (build.error) throw build.error;
   const image = build.stdout.trim();
   if (build.status !== 0 || !/^sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Disposable proof image build failed');
-  const mounts = ['package.json','node_modules','server','scripts/bdp'].flatMap(path =>
+  const mounts = ['package.json','node_modules','server','scripts/bdp','src/bdp/acquisition/session.js'].flatMap(path =>
     ['--mount', 'type=bind,source=' + join(root, path) + ',target=/app/' + path + ',readonly']);
   const entryArgs = mode
     ? ['--disposable-only','--native','/usr/local/bin/fixture-auth','/opt/fixture-auth/migrations',mode] : [];
@@ -209,18 +212,23 @@ function dockerProof(mode) {
 }
 
 export async function runFirstReviewerProviderProof(args) {
-  const mode = ['--enroll-suspended','--pilot-invitations','--invitation-delivery','--pilot-activation','--pilot-workspace'].includes(args.at(-1)) ? args.at(-1) : null;
+  const mode = ['--enroll-suspended','--pilot-invitations','--invitation-delivery','--pilot-activation','--pilot-workspace','--pilot-county-access'].includes(args.at(-1)) ? args.at(-1) : null;
   const base = mode ? args.slice(0, -1) : args;
   if (base.length === 1 && base[0] === '--disposable-only') return dockerProof(mode);
   if (base.length !== 4 || base[0] !== '--disposable-only' || base[1] !== '--native') {
-    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [--enroll-suspended | --pilot-invitations | --invitation-delivery | --pilot-activation | --pilot-workspace]');
+    throw new Error('Usage: --disposable-only [--native /path/to/auth /path/to/migrations] [--enroll-suspended | --pilot-invitations | --invitation-delivery | --pilot-activation | --pilot-workspace | --pilot-county-access]');
   }
   const enrollment = mode ? await import('./suspended-enrollment-scenario.mjs') : null;
-  const workspace = mode === '--pilot-workspace' ? await import('./pilot-workspace-scenario.mjs') : null;
+  const countyAccess = mode === '--pilot-county-access' ? await import('./pilot-county-access-scenario.mjs') : null;
+  const workspace = (countyAccess || mode === '--pilot-workspace') ? await import('./pilot-workspace-scenario.mjs') : null;
   const activation = (workspace || mode === '--pilot-activation') ? await import('./pilot-activation-scenario.mjs') : null;
   const delivery = (activation || mode === '--invitation-delivery') ? await import('./invitation-delivery-scenario.mjs') : null;
   const pilot = (delivery || mode === '--pilot-invitations') ? await import('./pilot-invitation-scenario.mjs') : null;
-  await runDisposableCustodianProvider([base[0], base[2], base[3]], context => exerciseReceipts(context, enrollment, pilot, delivery, activation, workspace));
+  await runDisposableCustodianProvider([base[0], base[2], base[3]], context => exerciseReceipts(context, enrollment, pilot, delivery, activation, workspace, countyAccess));
+  if (countyAccess) {
+    console.log('PASS C14B2C3J: the owner designated a county manager. The member saw assigned counties by name. Removing the manager blocked further changes. Zero allowed counties at the end.');
+    return;
+  }
   if (workspace) {
     console.log('PASS C14B2C3I: an active member signed in with an already-enrolled authenticator. Sign-out, factor removal and suspension blocked workspace access. Zero county grants.');
     return;

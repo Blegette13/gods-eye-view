@@ -33,3 +33,5 @@ Run the following in PowerShell with Docker Desktop running. Allow several minut
 The pass line starts with `PASS C14B2C3I`. The exercise checks a member with no verified device, a suspended applicant, a successful member sign-in, concurrent confirmations, an audit failure, expiry before commit, sign-out, factor removal and an account revision change. It finishes with zero active application sessions and zero county grants. An optional native Chromium run also exercises the member screens, refresh and sign-out across two tabs.
 
 This step runs on isolated PostgreSQL and Supabase Auth with temporary accounts. A hosted pilot still needs a persistent session service, server-held keys, HTTPS configuration and operational account provisioning.
+
+Windows verification passed at `d88c2cc`. The next step adds named assignments and owner-designated county-access managers. [Pilot county access](STEP-40C-62D-C14B2C3J-PILOT-COUNTY-ACCESS.md)

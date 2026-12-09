@@ -15,6 +15,7 @@ function signedOut() {
   generation++;
   byId('items').replaceChildren();
   byId('inbox').hidden = true;
+  byId('county-tools').hidden = true;
   byId('signin').hidden = false;
   byId('more').hidden = true;
   byId('refresh').disabled = byId('more').disabled = false;
@@ -132,6 +133,7 @@ async function load(append, message = '') {
     if (current !== generation || request !== sequence) return;
     const items = byId('items');
     if (!append) items.replaceChildren();
+    byId('county-tools').hidden = data.countyAccessAvailable !== true;
     items.append(...data.invitations.map((entry) => row(entry, data.workspaceAvailable === true)));
     next = data.next;
     byId('more').hidden = !next;

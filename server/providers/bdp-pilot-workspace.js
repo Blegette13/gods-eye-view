@@ -200,18 +200,28 @@ export function createPilotWorkspace({ provider, pool, sessionKey }) {
       if (
         rows.length !== 1 ||
         !isCustodianUuid(row?.application_reference) ||
-        !Number.isSafeInteger(row.assigned_counties) ||
-        row.assigned_counties < 0 ||
         !Number.isFinite(row.expires_at?.getTime()) ||
         row.expires_at.getTime() <= Date.now() ||
         sessions.get(digest) !== entry
       )
         return { status: 401 };
+      if (
+        !Array.isArray(row.counties) ||
+        !row.counties.every(
+          (c) =>
+            c &&
+            typeof c.fips === 'string' &&
+            /^48\d{3}$/.test(c.fips) &&
+            (c.name === null || (typeof c.name === 'string' && c.name.length > 0)),
+        )
+      )
+        return { status: 503 };
       return {
         status: 200,
         applicationReference: row.application_reference,
         expiresAt: new Date(Math.min(row.expires_at.getTime(), evidence.expiresAt * 1000)).toISOString(),
-        assignedCounties: row.assigned_counties,
+        assignedCounties: row.counties.length,
+        counties: row.counties,
       };
     },
     async logout(raw) {

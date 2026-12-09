@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>County access · Land Development Operating System</title>
+    <link rel="stylesheet" href="/pilot/inbox.css" />
+    <script type="module" src="/pilot/county-access.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mast">
+        <span>Land Development Operating System</span><span class="region">Texas pilot</span>
+      </div>
+    </header>
+    <main>
+      <h1>County access</h1>
+      <section id="signin">
+        <h2>Manager sign-in</h2>
+        <form id="login" method="post" action="/pilot/county-access">
+          <label>Email address<input id="email" type="email" autocomplete="username" required /></label>
+          <label
+            >Password<input id="password" type="password" autocomplete="current-password" required
+          /></label>
+          <button>Continue</button>
+        </form>
+      </section>
+      <form id="mfa" method="post" action="/pilot/county-access" hidden>
+        <label>Enrolled authenticator<select id="factor" required></select></label>
+        <label
+          >Six-digit code<input
+            id="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            required
+        /></label>
+        <button>Verify sign-in</button>
+      </form>
+      <section id="members" hidden>
+        <h2>Member counties</h2>
+        <form id="find-member" method="post" action="/pilot/county-access">
+          <label
+            >Member’s application reference<input
+              id="reference"
+              required
+              spellcheck="false"
+              autocapitalize="none"
+          /></label>
+          <button>Find member</button>
+        </form>
+        <div id="member-result" hidden>
+          <p id="eligibility"></p>
+          <ul id="counties" aria-label="Pilot county assignments"></ul>
+        </div>
+      </section>
+      <section id="managers" hidden>
+        <h2>County-access managers</h2>
+        <form id="find-manager" method="post" action="/pilot/county-access">
+          <label
+            >Person’s user ID from the identity provider<input
+              id="subject"
+              required
+              spellcheck="false"
+              autocapitalize="none"
+          /></label>
+          <button>Check designation</button>
+        </form>
+        <div id="manager-result" hidden>
+          <p id="designation"></p>
+          <button id="toggle-manager" type="button"></button>
+        </div>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <button id="retry" class="secondary" type="button" hidden>Retry this change</button>
+      <button id="signout" class="secondary" type="button" hidden>Sign out</button>
+      <p><a href="/pilot/invitations">Your invitations</a></p>
+      <noscript>Enable JavaScript to manage county access.</noscript>
+    </main>
+  </body>
+</html>

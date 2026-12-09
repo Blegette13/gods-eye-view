@@ -152,6 +152,10 @@ export function createInvitationActorVerifier(config) {
   return createMfaVerifier(config, null, 'land-os:pilot-invitation:session');
 }
 
+export function createCountyAccessActorVerifier(config) {
+  return createMfaVerifier(config, null, 'land-os:pilot-county-access:session');
+}
+
 export function createCustodianAssuranceCheck(config, roster) {
   const verify = createCustodianEvidenceVerifier(config, roster);
   return async token => {
