@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createPilotMemberMfaVerifier, isCustodianUuid } from './bdp-custodian-assurance.js';
 import { createPilotParcelSearch } from './bdp-pilot-parcel-search.js';
 import { createBexarWorkspaceSearch } from './bdp-pilot-bexar-live.js';
+import { createSavedParcelOperations } from './bdp-pilot-saved-parcels.js';
 import {
   confirmedSupabaseSubject,
   readSupabaseAuthJson,
@@ -32,6 +33,7 @@ export function createPilotWorkspace({
   sessionKey,
   parcelSearch = false,
   bexarLive = false,
+  savedParcels = false,
   publicParcelFetch = fetch,
 }) {
   const config = resolveSupabaseAuthConfig(provider);
@@ -128,6 +130,10 @@ export function createPilotWorkspace({
     return { status: 200, subject, factors };
   }
 
+  const searchBexar =
+    parcelSearch === true && bexarLive === true && createBexarWorkspaceSearch(readMember, publicParcelFetch);
+  const shortlist =
+    searchBexar && savedParcels === true && createSavedParcelOperations(readMember, searchBexar);
   return Object.freeze({
     async options(token) {
       const { status, factors } = await eligible(token);
@@ -234,14 +240,15 @@ export function createPilotWorkspace({
         assignedCounties: row.counties.length,
         counties: row.counties,
         ...(parcelSearch === true && { parcelSearchAvailable: true }),
-        ...(parcelSearch === true &&
-          bexarLive === true &&
-          row.counties.some((c) => c.fips === '48029') && { bexarLiveAvailable: true }),
+        ...(searchBexar && row.counties.some((c) => c.fips === '48029') && {
+          bexarLiveAvailable: true,
+          ...(shortlist && { savedParcelsAvailable: true }),
+        }),
       };
     },
     ...(parcelSearch === true && { search: createPilotParcelSearch(readMember) }),
-    ...(parcelSearch === true &&
-      bexarLive === true && { searchBexar: createBexarWorkspaceSearch(readMember, publicParcelFetch) }),
+    ...(searchBexar && { searchBexar }),
+    ...shortlist,
     async logout(raw) {
       const digest = handleDigest(raw);
       if (digest) {

@@ -163,6 +163,7 @@ export async function exercisePilotWorkspace({
   countyActors,
   parcelLookup,
   bexar,
+  savedParcels,
 }) {
   let verifiedIssue;
   const observedPool = {
@@ -178,6 +179,7 @@ export async function exercisePilotWorkspace({
     sessionKey: randomBytes(32),
     parcelSearch: Boolean(parcelLookup),
     bexarLive: Boolean(bexar),
+    savedParcels: Boolean(savedParcels),
     publicParcelFetch: publicSource?.fetch,
   });
   const app = await startDisposableInvitationInbox({
@@ -312,7 +314,7 @@ export async function exercisePilotWorkspace({
     assert.equal((await api('', { cookie })).status, 401);
     const later = await signInAtProvider(authOrigin, first);
     const body2 = await challenge(later, alternate);
-    const cookie2 = sessionCookie(await api('confirm', { token: later, body: body2 }));
+    let cookie2 = sessionCookie(await api('confirm', { token: later, body: body2 }));
     assert.ok(cookie !== cookie2);
     assert.equal((await api('', { cookie: cookie2 })).status, 200);
     const parcelChecks = parcelLookup?.createParcelChecks({
@@ -323,6 +325,25 @@ export async function exercisePilotWorkspace({
     const bexarChecks = bexar?.createBexarChecks({
       admin, pools, source: publicSource, api: (body) => api('search-bexar', { cookie: cookie2, body }),
     });
+    const savedChecks = savedParcels?.createSavedParcelChecks({
+      request: (operation, body) => api(operation, { cookie: cookie2, body }),
+      admin,
+      pools,
+      source: publicSource,
+      issuer: provider.projectUrl + '/auth/v1',
+      member: first.subject,
+      other: second.subject,
+      async signInAgain() {
+        const previous = cookie2;
+        assert.equal((await api('logout', { cookie: previous })).status, 200);
+        const signedOut = await api('list-saved', { cookie: previous, body: { county: '48029', after: '' } });
+        assert.equal(signedOut.status, 401);
+        const token = await signInAtProvider(authOrigin, first);
+        cookie2 = sessionCookie(await api('confirm', { token, body: await challenge(token, alternate) }));
+        assert.notEqual(cookie2, previous);
+      },
+    });
+    if (savedChecks) await savedChecks.denied(403);
     if (bexarChecks) await bexarChecks.denied();
     if (parcelChecks) await parcelChecks.denied('48453');
     const checkSuspendedCounties =
@@ -338,13 +359,17 @@ export async function exercisePilotWorkspace({
         countyActors,
         parcelChecks,
         exerciseParcelScreen: parcelLookup?.exerciseParcelScreen,
-        bexarChecks, exerciseBexarScreen: bexar?.exerciseBexarScreen,
+        bexarChecks,
+        savedChecks,
+        exerciseBexarScreen: bexar && ((owner, member) =>
+          bexar.exerciseBexarScreen(owner, member, savedParcels?.exerciseSavedScreen)),
         memberStatus: async () => (await api('', { cookie: cookie2 })).json(),
       }));
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='suspended' WHERE subject=$1", [
       first.subject,
     ]);
     assert.equal((await api('', { cookie: cookie2 })).status, 401);
+    if (savedChecks) await savedChecks.denied(401);
     if (parcelLookup) assert.equal((await api('search', { cookie: cookie2, body: sample })).status, 401);
     if (checkSuspendedCounties) await checkSuspendedCounties();
     assert.equal((await api('options', { token: later })).status, 403);

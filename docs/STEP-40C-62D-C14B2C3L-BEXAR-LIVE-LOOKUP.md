@@ -27,3 +27,5 @@ Start Docker Desktop and paste the block into PowerShell Window 2.
 ```
 
 Windows first contacts the public source for the item and City Hall’s ID and address. It passes those three replies in memory to the disposable PostgreSQL 17 and Auth check. The Docker container keeps its network disabled. A successful run prints a public-source confirmation followed by **PASS C14B2C3L**. A native Chromium run also checks both searches in the member’s form, the source credit, switching to sample records and a revoked county assignment.
+
+On December 9, 2026, the operator reported **PASS C14B2C3L** on Windows at `32fa73f`. The assigned member found San Antonio City Hall by BCAD property ID and by street address. Withdrawing the source during a lookup blocked the pending result. Removing the member’s Bexar access during a lookup also blocked the pending result. [Personal parcel shortlist](STEP-40C-62D-C14B2C3M-PILOT-SAVED-PARCELS.md)

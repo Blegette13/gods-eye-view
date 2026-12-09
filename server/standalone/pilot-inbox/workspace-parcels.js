@@ -1,3 +1,5 @@
+import { connectSavedParcels } from './workspace-saved-parcels.js';
+
 const portals = new Map([
   ['48029', 'https://hgo.harrisgovern.com/bexar/property/search'],
   ['48113', 'https://www.dallascad.org/SearchAcct.aspx'],
@@ -26,6 +28,18 @@ export function connectParcelSearch(request, refreshAccess) {
   let active,
     bexarLive = false;
   const live = () => bexarLive && counties.value === '48029' && source.value === 'live';
+  const saved = connectSavedParcels(request, refreshAccess, openSavedParcel, () => {
+    if (live()) clearResults();
+  });
+  function openSavedParcel(id) {
+    counties.value = '48029';
+    source.value = 'live';
+    by.value = 'id';
+    selectionChanged();
+    term.value = id;
+    term.focus();
+    void search();
+  }
   function clearResults() {
     active?.abort();
     active = null;
@@ -36,6 +50,7 @@ export function connectParcelSearch(request, refreshAccess) {
   }
   function reset() {
     clearResults();
+    saved.reset();
     el('parcel-panel').hidden = true;
     counties.replaceChildren();
     term.value = '';
@@ -126,6 +141,7 @@ export function connectParcelSearch(request, refreshAccess) {
             id.textContent = 'Parcel ' + record.accountId;
             address.textContent = record.siteAddress ?? 'Street address unavailable';
             item.append(id, address);
+            if (isLive) saved.addSaveButton(item, record.accountId);
             return item;
           }),
         );
@@ -159,7 +175,7 @@ export function connectParcelSearch(request, refreshAccess) {
   return {
     reset,
     clearResults,
-    setCounties(assignments, enableBexar = false) {
+    setCounties(assignments, enableBexar = false, enableSaved = false) {
       reset();
       bexarLive = enableBexar;
       source.value = 'live';
@@ -170,6 +186,7 @@ export function connectParcelSearch(request, refreshAccess) {
         el('parcel-panel').hidden = false;
         selectionChanged();
       }
+      if (enableBexar && enableSaved && assignments.some((c) => c.fips === '48029')) saved.show();
     },
   };
 }

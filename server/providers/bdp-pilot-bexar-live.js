@@ -164,7 +164,7 @@ export function createBexarWorkspaceSearch(readMember, fetchImpl) {
     if (!release || (expected && release !== expected.release)) return { status: 503 };
     return { grant, release };
   }
-  return async (raw, body) => {
+  return async (raw, body, consume) => {
     if (body.county !== county) return { status: 400 };
     const query = bexarQuery(body);
     if (!query) return { status: 400 };
@@ -179,7 +179,9 @@ export function createBexarWorkspaceSearch(readMember, fetchImpl) {
       const retrievedAt = new Date().toISOString();
       const finish = await access(raw, start);
       if (finish.status) return finish;
-      return { status: 200, county, source: 'bexar-public', published, retrievedAt, ...result };
+      const report = { status: 200, county, source: 'bexar-public', published, retrievedAt, ...result };
+      // A save can bind its database write to the same grant and source as the lookup.
+      return consume ? await consume(report, finish) : report;
     } catch {
       return { status: 503 };
     }

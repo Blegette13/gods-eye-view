@@ -81,6 +81,17 @@
         </p>
         <p><a id="district-search" target="_blank" rel="noopener noreferrer"></a></p>
       </section>
+      <section id="saved-panel" hidden>
+        <h2>My parcel shortlist</h2>
+        <p>Saved Bexar property IDs stay on your account between sign-ins. Open one to check its current BCAD record.</p>
+        <ul id="saved-parcels" aria-label="My saved parcels"></ul>
+        <p id="saved-message" role="status" aria-live="polite"></p>
+        <div class="controls">
+          <button type="button" class="secondary" id="saved-previous" hidden>Previous page</button>
+          <button type="button" class="secondary" id="saved-next" hidden>Next page</button>
+          <button type="button" class="secondary" id="refresh-saved">Refresh list</button>
+        </div>
+      </section>
       <p id="status" role="status" aria-live="polite">Checking your session…</p>
       <button type="button" id="retry" hidden>Check session again</button>
       <p><a href="/pilot/invitations">Your invitations</a></p>

@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const county = '48029',
+  accountId = '109766';
+const parcel = { county, accountId };
+const firstPage = { county, after: '' };
+const table = 'ldos_lookup.saved_bexar_parcels';
+
+export async function installSavedParcels(admin) {
+  await admin.query(
+    readFileSync(
+      new URL('../../server/standalone/sql/landOsPilotSavedParcelsDisposable.sql', import.meta.url),
+      'utf8',
+    ),
+  );
+}
+
+export function createSavedParcelChecks({
+  request,
+  signInAgain,
+  admin,
+  pools,
+  source,
+  issuer,
+  member,
+  other,
+}) {
+  async function call(operation, body, expected) {
+    const res = await request(operation, body);
+    assert.equal(res.status, expected, operation);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const json = await res.json();
+    if (expected !== 200) assert.deepEqual(json, {});
+    return json;
+  }
+  const list = (after = '') => call('list-saved', { county, after }, 200);
+  const save = () => call('save-parcel', parcel, 200);
+  const remove = () => call('remove-parcel', parcel, 200);
+  const setSource = (enabled) =>
+    admin.query('UPDATE ldos_lookup.bexar_publication SET enabled=$1', [enabled]);
+  async function denied(status) {
+    const before = source.calls;
+    for (const [operation, body] of [
+      ['list-saved', firstPage],
+      ['save-parcel', parcel],
+      ['remove-parcel', parcel],
+    ])
+      await call(operation, body, status);
+    assert.equal(source.calls, before);
+  }
+  return {
+    denied,
+    async assigned() {
+      // A second account has its own saved references in the same county.
+      await admin.query('INSERT INTO ' + table + ' VALUES ($1,$2,$3),($1,$2,99)', [
+        issuer,
+        other,
+        Number(accountId),
+      ]);
+      assert.deepEqual(await list(), { county, accountIds: [], next: null });
+      await call('list-saved', { ...firstPage, subject: other }, 400);
+      for (const body of [
+        { ...parcel, county: '48113' },
+        { ...parcel, accountId: '00000000000000041' },
+      ])
+        await call('save-parcel', body, 400);
+      await assert.rejects(pools.workspace.query('SELECT * FROM ' + table), { code: '42501' });
+      await assert.rejects(pools.workspace.query('DELETE FROM ' + table), { code: '42501' });
+      await Promise.all([save(), save()]);
+      assert.deepEqual(await list(), { county, accountIds: [accountId], next: null });
+      await signInAgain();
+      const saved = await list();
+      assert.deepEqual(saved, { county, accountIds: [accountId], next: null });
+      const beforeOpen = source.calls;
+      const live = await call('search-bexar', { county, by: 'id', term: saved.accountIds[0] }, 200);
+      assert.equal(source.calls, beforeOpen + 2); // The publisher metadata and parcel were both read again.
+      assert.equal(live.records[0].siteAddress, '100 MILITARY PLAZA, SAN ANTONIO, TX 78205');
+      await remove();
+      await remove();
+      assert.deepEqual((await list()).accountIds, []);
+      assert.deepEqual(
+        (
+          await admin.query('SELECT property_id FROM ' + table + ' WHERE subject=$1 ORDER BY property_id', [
+            other,
+          ])
+        ).rows,
+        [{ property_id: 99 }, { property_id: Number(accountId) }],
+      );
+
+      // More than one page, using disposable IDs for this pagination check only.
+      await admin.query('INSERT INTO ' + table + ' SELECT $1,$2,n FROM generate_series(1,22) n', [
+        issuer,
+        member,
+      ]);
+      const page = await list();
+      assert.deepEqual(page, {
+        county,
+        accountIds: Array.from({ length: 20 }, (_, i) => String(i + 1)),
+        next: '20',
+      });
+      assert.deepEqual(await list(page.next), { county, accountIds: ['21', '22'], next: null });
+      await admin.query('DELETE FROM ' + table + ' WHERE subject=$1', [member]);
+
+      const hold = source.holdNext();
+      const saving = request('save-parcel', parcel);
+      try {
+        await Promise.race([
+          hold.started,
+          saving.then(() => assert.fail('Save ended before the source replied')),
+        ]);
+        await setSource(false);
+        await denied(503);
+        await setSource(true);
+      } finally {
+        hold.release();
+      }
+      assert.equal((await saving).status, 503);
+      assert.deepEqual((await list()).accountIds, []);
+      await save();
+    },
+  };
+}
+
+export async function exerciseSavedScreen(page) {
+  const record = '#saved-parcels li';
+  const saveButton = 'button[aria-label="Save parcel 109766 to shortlist"]';
+  const remove = 'button[aria-label="Remove parcel 109766 from shortlist"]';
+  await page.waitForSelector(remove, { visible: true });
+  await page.click(remove);
+  await page.waitForFunction(
+    () => document.querySelector('#saved-message').textContent === 'Parcel 109766 removed.',
+  );
+  assert.equal(await page.$eval(saveButton, (button) => button.disabled), false);
+  await page.click(saveButton);
+  await page.waitForSelector(record, { visible: true, timeout: 40000 });
+  await page.reload();
+  await page.waitForSelector(record, { visible: true });
+  assert.equal(await page.$eval('#parcel-results', (e) => e.children.length), 0);
+  await page.click('button[aria-label="Open latest record for parcel 109766"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#parcel-results li p')?.textContent ===
+      '100 MILITARY PLAZA, SAN ANTONIO, TX 78205',
+    { timeout: 40000 },
+  );
+  assert.equal(await page.$eval('#parcel-term', (e) => e.value), accountId);
+  await page.click(remove);
+  await page.waitForFunction(
+    () => document.querySelector('#saved-message').textContent === 'Parcel 109766 removed.',
+  );
+  assert.equal(await page.$$eval(record, (items) => items.length), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}

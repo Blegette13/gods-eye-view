@@ -54,7 +54,11 @@ async function load() {
       el('assigned').replaceChildren(list);
     } else el('assigned').textContent = 'No counties assigned';
     if (data.parcelSearchAvailable === true)
-      parcelSearch.setCounties(data.counties, data.bexarLiveAvailable === true);
+      parcelSearch.setCounties(
+        data.counties,
+        data.bexarLiveAvailable === true,
+        data.savedParcelsAvailable === true,
+      );
     el('expires').textContent = date(data.expiresAt);
     el('expires').title = data.expiresAt;
     el('member').hidden = false;
@@ -105,7 +109,7 @@ peers?.addEventListener('message', (event) => {
   if (event.data === 'signed_out') void load();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) parcelSearch.clearResults();
+  if (document.hidden) parcelSearch.reset();
   else if (!el('member').hidden) void load();
 });
 addEventListener('pageshow', () => void load());

@@ -170,8 +170,12 @@ li small {
 #parcel-results li {
   overflow-wrap: anywhere;
 }
-#parcel-panel .controls {
+#parcel-panel .controls,
+#saved-panel .controls {
   flex-wrap: wrap;
+}
+#saved-parcels .controls {
+  margin-top: 0.6rem;
 }
 li a {
   display: inline-block;

@@ -30,6 +30,7 @@ export async function exercisePilotCountyAccess({
   parcelChecks,
   exerciseParcelScreen,
   bexarChecks, exerciseBexarScreen,
+  savedChecks,
 }) {
   const { owner, ownerToken, sponsor, teamToken, enrollmentToken, invitations } = countyActors;
   async function api(path, token, body) {
@@ -141,6 +142,7 @@ export async function exercisePilotCountyAccess({
   assert.deepEqual(contenders.map((r) => r.status).sort(), [200, 409]);
   if (parcelChecks) await parcelChecks.secondCounty();
   if (bexarChecks) await bexarChecks.assigned();
+  if (savedChecks) await savedChecks.assigned();
   await checkCounties([
     { fips: '48029', name: 'Bexar' },
     { fips: '48453', name: 'Travis' },
@@ -196,6 +198,7 @@ export async function exercisePilotCountyAccess({
     await bexarChecks.duringRemoval(removeBexar);
     await bexarChecks.denied();
   } else await removeBexar();
+  if (savedChecks) await savedChecks.denied(403);
   await checkCounties([]);
   assert.equal((await api(manager + '/designate', ownerToken, appointment)).status, 200);
   assert.equal((await api('', teamToken)).status, 403); // A stale receipt never reappoints the manager.

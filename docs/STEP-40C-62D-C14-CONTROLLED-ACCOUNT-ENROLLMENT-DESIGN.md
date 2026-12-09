@@ -107,3 +107,5 @@ Windows confirmed member sign-in, sign-out, factor removal, suspension and zero 
 Windows confirmed owner designation, member-visible counties, manager removal and zero final county grants at `f92c33a`. An assigned member can now search sample parcel records by ID or street address and open the official district search for live records. [Pilot parcel lookup and Windows verification](STEP-40C-62D-C14B2C3K-PILOT-PARCEL-SEARCH.md)
 
 Windows confirmed both sample lookup modes, catalog withdrawal and county removal at `af6ba65`. The Bexar pilot now supports a member-requested search of the city's published appraisal-district layer. [Public source, displayed fields and Windows verification](STEP-40C-62D-C14B2C3L-BEXAR-LIVE-LOOKUP.md)
+
+Windows confirmed the assigned member found San Antonio City Hall by BCAD property ID and street address at `32fa73f`. Source withdrawal and county access removal each blocked an in-flight result. Members can now save a personal list of Bexar property IDs in the disposable pilot and reopen a parcel through a fresh lookup. [Personal shortlist and Windows verification](STEP-40C-62D-C14B2C3M-PILOT-SAVED-PARCELS.md)

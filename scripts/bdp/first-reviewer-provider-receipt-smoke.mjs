@@ -89,7 +89,7 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
 }
 
 async function exerciseReceipts(context, stages) {
-  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup, bexar } = stages;
+  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup, bexar, savedParcels } = stages;
   const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
@@ -111,6 +111,7 @@ async function exerciseReceipts(context, stages) {
     if (countyAccess) await countyAccess.installPilotCountyAccess(admin, pools, openPool);
     if (parcelLookup) await parcelLookup.installPilotParcelSearch(admin);
     if (bexar) await bexar.installBexarLookup(admin);
+    if (savedParcels) await savedParcels.installSavedParcels(admin);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
@@ -173,7 +174,7 @@ async function exerciseReceipts(context, stages) {
     const enrolledContext = { ...context, admin, pools, tokens, raceSingleCommit };
     let verifyRevoked;
     if (delivery) {
-      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess, parcelLookup, bexar }));
+      const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess, parcelLookup, bexar, savedParcels }));
       verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, afterActivation);
     } else if (enrollment) {
       const prepare = pilot ? state => pilot.exercisePilotInvitations(state, pilotOwner) : undefined;
@@ -218,10 +219,11 @@ function dockerProof(mode, publicReplies) {
 
 export async function runFirstReviewerProviderProof(args) {
   const modes = ['--enroll-suspended', '--pilot-invitations', '--invitation-delivery', '--pilot-activation',
-    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search', '--bexar-live-lookup'];
+    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search', '--bexar-live-lookup', '--pilot-saved-parcels'];
   const mode = modes.includes(args.at(-1)) ? args.at(-1) : null;
   const base = mode ? args.slice(0, -1) : args;
-  const bexar = mode === '--bexar-live-lookup' ? await import('./pilot-bexar-live-scenario.mjs') : null;
+  const savedParcels = mode === '--pilot-saved-parcels' ? await import('./pilot-saved-parcels-scenario.mjs') : null;
+  const bexar = (savedParcels || mode === '--bexar-live-lookup') ? await import('./pilot-bexar-live-scenario.mjs') : null;
   if (base.length === 1 && base[0] === '--disposable-only') {
     const replies = bexar && await bexar.capturePublicReplies();
     if (replies) console.log('Public source verified: San Antonio City Hall matched by BCAD property ID and street address.');
@@ -242,7 +244,11 @@ export async function runFirstReviewerProviderProof(args) {
   const publicFetch = bexar && (stdin ? await bexar.readPublicReplies(process.stdin) : fetch);
   await runDisposableCustodianProvider([base[0], base[2], base[3]], context =>
     exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup,
-      bexar: bexar && { ...bexar, publicFetch } }));
+      bexar: bexar && { ...bexar, publicFetch }, savedParcels }));
+  if (savedParcels) {
+    console.log('PASS C14B2C3M: the member saved one Bexar parcel, signed out and reopened it after signing back in. Another account’s shortlist stayed private. Source withdrawal and county removal blocked access.');
+    return;
+  }
   if (bexar) {
     console.log('PASS C14B2C3L: the assigned member found San Antonio City Hall by property ID and street address. Withdrawing the source or removing Bexar access blocked an in-flight result.');
     return;
