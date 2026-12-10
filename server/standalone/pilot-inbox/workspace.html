@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pilot workspace · Land Development Operating System</title>
+    <link rel="stylesheet" href="/pilot/inbox.css" />
+    <script type="module" src="/pilot/workspace.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mast">
+        <span>Land Development Operating System</span><span class="region">Texas pilot</span>
+      </div>
+    </header>
+    <main>
+      <h1>Pilot workspace</h1>
+      <section id="login" hidden>
+        <h2>Sign in to your workspace</h2>
+        <form id="login-form" method="post" action="/pilot/workspace">
+          <label>Email address<input id="email" type="email" autocomplete="username" required /></label>
+          <label
+            >Password<input id="password" type="password" autocomplete="current-password" required
+          /></label>
+          <button type="submit">Continue</button>
+        </form>
+      </section>
+      <section id="member" hidden>
+        <div class="actions">
+          <h2>Your pilot account</h2>
+          <button id="logout" class="secondary">Sign out</button>
+        </div>
+        <dl class="member-details">
+          <dt>County assignments</dt>
+          <dd id="assigned"></dd>
+          <dt>Application reference</dt>
+          <dd id="reference"></dd>
+          <dt>Session expires</dt>
+          <dd id="expires"></dd>
+        </dl>
+        <button id="refresh" class="secondary">Refresh status</button>
+      </section>
+      <section id="parcel-panel" hidden>
+        <h2>Find a parcel</h2>
+        <p id="parcel-description">
+          Search sample records here, or open the appraisal district’s search for live records.
+        </p>
+        <form id="parcel-form" method="post" action="/pilot/workspace">
+          <label>Assigned county<select id="parcel-county" required></select></label>
+          <label id="parcel-source-label" hidden
+            >Records<select id="parcel-source">
+              <option value="live">Bexar public parcel records</option>
+              <option value="sample">Fictional sample records</option>
+            </select></label
+          >
+          <label
+            >Search by<select id="parcel-by">
+              <option value="id">Parcel or account ID</option>
+              <option value="address">Street address</option>
+            </select></label
+          >
+          <label
+            ><span id="parcel-term-label">Parcel or account ID</span>
+            <input id="parcel-term" type="text" autocomplete="off" spellcheck="false" maxlength="80" required
+          /></label>
+          <div class="controls">
+            <button id="find-parcel" type="submit">Find parcel</button>
+            <button id="try-sample" class="secondary" type="button">Try a sample ID</button>
+          </div>
+        </form>
+        <p id="parcel-message" role="status" aria-live="polite"></p>
+        <ul id="parcel-results" aria-label="Matching sample parcels"></ul>
+        <p id="parcel-credit" hidden>
+          Bexar Appraisal District, published by City of San Antonio GIS.
+          <a
+            href="https://www.arcgis.com/home/item.html?id=72ec3aacab004c819e029669ff660c25"
+            target="_blank"
+            rel="noopener noreferrer"
+            >BCAD Parcels</a
+          >. <span id="parcel-dates"></span>
+        </p>
+        <p><a id="district-search" target="_blank" rel="noopener noreferrer"></a></p>
+      </section>
+      <section id="saved-panel" hidden tabindex="-1" aria-labelledby="board-heading">
+        <h2 id="board-heading">My acquisition board</h2>
+        <p>Needs attention shows active follow-ups due today or earlier in Bexar County, oldest first.</p>
+        <div id="saved-views" class="controls" role="group" aria-label="Board view">
+          <button type="button" class="secondary" data-view="all" aria-pressed="true">All saved</button>
+          <button type="button" class="secondary" data-view="attention" aria-pressed="false">Needs attention</button>
+          <button type="button" class="secondary" data-view="parked" aria-pressed="false">Parked</button>
+          <button type="button" class="secondary" data-view="passed" aria-pressed="false">Passed</button>
+        </div>
+        <label>Show parcels in
+          <select id="saved-stage-filter"><option value="">All stages</option></select>
+        </label>
+        <ul id="saved-parcels" aria-label="My saved parcels"></ul>
+        <template id="followup-template">
+          <div class="parcel-followup">
+            <p class="followup-action" hidden></p>
+            <p class="followup-date" hidden></p>
+            <p class="followup-decision" hidden></p>
+            <button class="secondary followup-done" type="button" hidden>Mark done</button>
+            <details>
+              <summary>Add follow-up or decision</summary>
+              <form method="post" action="/pilot/workspace" autocomplete="off">
+                <label>Next action <input type="text" name="nextAction" maxlength="200" /></label>
+                <label>Due date <input type="date" name="dueOn" min="0001-01-01" max="9999-12-31" /></label>
+                <label>Decision
+                  <select name="disposition"><option>Active</option><option>Parked</option><option>Passed</option></select>
+                </label>
+                <label>Decision reason <input type="text" name="reason" maxlength="200" /></label>
+                <button type="submit">Save changes</button>
+              </form>
+            </details>
+          </div>
+        </template>
+        <p id="saved-message" role="status" aria-live="polite"></p>
+        <div class="controls">
+          <button type="button" class="secondary" id="saved-previous" hidden>Previous page</button>
+          <button type="button" class="secondary" id="saved-next" hidden>Next page</button>
+          <button type="button" class="secondary" id="refresh-saved">Refresh list</button>
+        </div>
+      </section>
+      <p id="status" role="status" aria-live="polite">Checking your session…</p>
+      <button type="button" id="retry" hidden>Check session again</button>
+      <p><a href="/pilot/invitations">Your invitations</a></p>
+      <noscript>Enable JavaScript to sign in.</noscript>
+    </main>
+  </body>
+</html>

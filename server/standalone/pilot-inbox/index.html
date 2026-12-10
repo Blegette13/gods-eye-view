@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Invitations · Land Development Operating System</title>
+    <link rel="stylesheet" href="/pilot/inbox.css" />
+    <script type="module" src="/pilot/inbox.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mast">
+        <span>Land Development Operating System</span><span class="region">Texas pilot</span>
+      </div>
+    </header>
+    <main>
+      <h1>Invitations</h1>
+      <section id="signin" aria-labelledby="signin-heading">
+        <h2 id="signin-heading">Sign in to view your invitations</h2>
+        <form id="login-form" method="post" action="/pilot/invitations">
+          <label>Email address<input id="email" type="email" autocomplete="username" required /></label>
+          <label
+            >Password<input id="password" type="password" autocomplete="current-password" required
+          /></label>
+          <button type="submit">Sign in</button>
+        </form>
+      </section>
+      <section id="inbox" aria-label="Your pilot invitations" hidden>
+        <p id="county-tools" hidden><a href="/pilot/county-access">County manager sign-in</a></p>
+        <div class="actions">
+          <h2>Your invitations</h2>
+          <button id="signout" class="secondary">Sign out</button>
+        </div>
+        <ul id="items"></ul>
+        <div class="controls">
+          <button id="more" class="secondary" hidden>Show more</button
+          ><button id="refresh" class="secondary">Refresh</button>
+        </div>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <noscript>Enable JavaScript to sign in and review your invitations.</noscript>
+    </main>
+  </body>
+</html>

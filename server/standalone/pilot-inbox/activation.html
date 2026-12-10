@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Account activation · Land Development Operating System</title>
+    <link rel="stylesheet" href="/pilot/inbox.css" />
+    <script type="module" src="/pilot/activation.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mast">
+        <span>Land Development Operating System</span><span class="region">Texas pilot</span>
+      </div>
+    </header>
+    <main>
+      <h1>Account activation</h1>
+      <section id="start">
+        <h2>Open a reviewed application</h2>
+        <form id="open-form" method="post" action="/pilot/activation">
+          <label
+            >Reviewer email<input id="reviewer-email" type="email" autocomplete="username" required
+          /></label>
+          <label
+            >Password<input id="reviewer-password" type="password" autocomplete="current-password" required
+          /></label>
+          <label
+            >Application reference<input id="reference" autocomplete="off" maxlength="36" required
+          /></label>
+          <button type="submit">Begin activation</button>
+        </form>
+      </section>
+      <section id="confirm" hidden>
+        <h2>Confirm activation</h2>
+        <p>Activate the suspended pilot account for this application.</p>
+        <code id="selected"></code>
+        <form id="confirm-form" method="post" action="/pilot/activation">
+          <label>Authenticator<select id="factor" required></select></label>
+          <label
+            >Current six-digit code<input
+              id="code"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              required
+          /></label>
+          <button type="submit">Activate account</button>
+        </form>
+        <button id="retry" hidden>Check activation again</button>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <button id="restart" class="secondary" hidden>Sign out</button>
+    </main>
+  </body>
+</html>
