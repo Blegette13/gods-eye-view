@@ -4,11 +4,82 @@ import { isCustodianUuid } from './bdp-custodian-assurance.js';
 const county = '48029';
 const sql = 'SELECT * FROM ldos_lookup.personal_bexar_parcels($1,$2,$3,$4,$5,$6,$7,$8)';
 const boardSql = 'SELECT * FROM ldos_lookup.personal_bexar_board($1,$2,$3,$4,$5,$6,$7,$8)';
+const followupListSql = 'SELECT * FROM ldos_lookup.personal_bexar_followups($1,$2,$3,$4,$5,$6,$7,$8)';
+const followupEditSql =
+  'SELECT * FROM ldos_lookup.personal_bexar_followups($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)';
+const boardViews = ['all', 'attention', 'parked', 'passed'];
+const dispositions = ['Active', 'Parked', 'Passed'];
 const pageSize = 20;
 const maxPropertyId = 2_147_483_647;
 
 function validId(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= maxPropertyId;
+}
+
+function validDay(value) {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+function validNote(value) {
+  return (
+    typeof value === 'string' &&
+    value !== '' &&
+    value === value.trim() &&
+    Array.from(value).length <= 200 &&
+    value.isWellFormed() &&
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(value)
+  );
+}
+
+function validFollowup({ nextAction, dueOn, disposition, reason }) {
+  const scheduled = nextAction === null ? dueOn === null : validNote(nextAction) && validDay(dueOn);
+  return (
+    scheduled &&
+    dispositions.includes(disposition) &&
+    (reason === null ? disposition === 'Active' : validNote(reason))
+  );
+}
+
+function followupCursor(after, view) {
+  if (after === '') return { id: 0, day: null };
+  if (view !== 'attention') return validId(after) ? { id: Number(after), day: null } : null;
+  if (typeof after !== 'string') return null;
+  const [day, id, extra] = after.split('/');
+  return extra === undefined && validDay(day) && validId(id) ? { day, id: Number(id) } : null;
+}
+
+function followupPage(row, view, stage, cursor) {
+  const rows = row.parcels,
+    today = row.local_day;
+  if (!validDay(today) || !Array.isArray(rows) || rows.length > pageSize + 1) return { status: 503 };
+  const attention = view === 'attention';
+  let last = cursor;
+  const parcels = [];
+  for (const item of rows) {
+    if (
+      !validId(item?.accountId) ||
+      !ACQUISITION_STAGES.includes(item.stage) ||
+      !isCustodianUuid(item.version) ||
+      (stage && item.stage !== stage) ||
+      !validFollowup(item)
+    )
+      return { status: 503 };
+    const { accountId, stage: parcelStage, version, nextAction, dueOn, disposition, reason } = item;
+    if (attention && (disposition !== 'Active' || !dueOn || dueOn > today)) return { status: 503 };
+    if ((view === 'parked' && disposition !== 'Parked') || (view === 'passed' && disposition !== 'Passed'))
+      return { status: 503 };
+    const id = Number(accountId),
+      day = attention ? dueOn : null;
+    if ((last.day && day < last.day) || (day === last.day && id <= last.id)) return { status: 503 };
+    last = { day, id };
+    if (parcels.length < pageSize)
+      parcels.push({ accountId, stage: parcelStage, version, nextAction, dueOn, disposition, reason });
+  }
+  const end = parcels.at(-1);
+  const next = rows.length > pageSize ? (attention ? end.dueOn + '/' + end.accountId : end.accountId) : null;
+  return { status: 200, county, today, stages: ACQUISITION_STAGES, parcels, next };
 }
 
 function boardStatus(member) {
@@ -50,6 +121,46 @@ export function createSavedParcelOperations(readMember, searchBexar) {
     return { status: 200, county, accountIds, next: ids.length > pageSize ? accountIds.at(-1) : null };
   }
   return {
+    async listFollowups(raw, { county: selected, view, stage, after }) {
+      if (
+        selected !== county ||
+        !boardViews.includes(view) ||
+        (stage !== '' && !ACQUISITION_STAGES.includes(stage))
+      )
+        return { status: 400 };
+      const cursor = followupCursor(after, view);
+      if (!cursor) return { status: 400 };
+      const member = await readMember(raw, followupListSql, [view, cursor.id, cursor.day, stage || null]);
+      const status = boardStatus(member);
+      return status === 200 ? followupPage(member.row, view, stage, cursor) : { status };
+    },
+    async saveFollowup(
+      raw,
+      { county: selected, accountId, version, nextAction, dueOn, disposition, reason },
+    ) {
+      if (typeof nextAction !== 'string' || typeof dueOn !== 'string' || typeof reason !== 'string')
+        return { status: 400 };
+      const plan = {
+        nextAction: nextAction === '' ? null : nextAction,
+        dueOn: dueOn === '' ? null : dueOn,
+        disposition,
+        reason: reason === '' ? null : reason,
+      };
+      if (selected !== county || !validId(accountId) || !isCustodianUuid(version) || !validFollowup(plan))
+        return { status: 400 };
+      const member = await readMember(raw, followupEditSql, [
+        'edit',
+        Number(accountId),
+        null,
+        null,
+        plan.nextAction,
+        plan.dueOn,
+        disposition,
+        plan.reason,
+        version,
+      ]);
+      return { status: boardStatus(member) };
+    },
     async listBoard(raw, { county: selected, after, stage }) {
       if (
         selected !== county ||

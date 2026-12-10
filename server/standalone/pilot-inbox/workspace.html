@@ -83,11 +83,37 @@
       </section>
       <section id="saved-panel" hidden tabindex="-1" aria-labelledby="board-heading">
         <h2 id="board-heading">My acquisition board</h2>
-        <p>Your Bexar shortlist and acquisition stages stay with your account. Open a parcel to check its current BCAD record.</p>
+        <p>Needs attention shows active follow-ups due today or earlier in Bexar County, oldest first.</p>
+        <div id="saved-views" class="controls" role="group" aria-label="Board view">
+          <button type="button" class="secondary" data-view="all" aria-pressed="true">All saved</button>
+          <button type="button" class="secondary" data-view="attention" aria-pressed="false">Needs attention</button>
+          <button type="button" class="secondary" data-view="parked" aria-pressed="false">Parked</button>
+          <button type="button" class="secondary" data-view="passed" aria-pressed="false">Passed</button>
+        </div>
         <label>Show parcels in
           <select id="saved-stage-filter"><option value="">All stages</option></select>
         </label>
         <ul id="saved-parcels" aria-label="My saved parcels"></ul>
+        <template id="followup-template">
+          <div class="parcel-followup">
+            <p class="followup-action" hidden></p>
+            <p class="followup-date" hidden></p>
+            <p class="followup-decision" hidden></p>
+            <button class="secondary followup-done" type="button" hidden>Mark done</button>
+            <details>
+              <summary>Add follow-up or decision</summary>
+              <form method="post" action="/pilot/workspace" autocomplete="off">
+                <label>Next action <input type="text" name="nextAction" maxlength="200" /></label>
+                <label>Due date <input type="date" name="dueOn" min="0001-01-01" max="9999-12-31" /></label>
+                <label>Decision
+                  <select name="disposition"><option>Active</option><option>Parked</option><option>Passed</option></select>
+                </label>
+                <label>Decision reason <input type="text" name="reason" maxlength="200" /></label>
+                <button type="submit">Save changes</button>
+              </form>
+            </details>
+          </div>
+        </template>
         <p id="saved-message" role="status" aria-live="polite"></p>
         <div class="controls">
           <button type="button" class="secondary" id="saved-previous" hidden>Previous page</button>

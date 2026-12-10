@@ -12,6 +12,16 @@ const routes = new Map([
   ['/api/pilot/workspace/search-bexar', ['POST', 'searchBexar', ['county', 'by', 'term']]],
   ['/api/pilot/workspace/list-saved', ['POST', 'listSaved', ['county', 'after']]],
   ['/api/pilot/workspace/list-board', ['POST', 'listBoard', ['county', 'after', 'stage']]],
+  ['/api/pilot/workspace/list-followups', ['POST', 'listFollowups', ['county', 'view', 'stage', 'after']]],
+  [
+    '/api/pilot/workspace/save-followup',
+    [
+      'POST',
+      'saveFollowup',
+      ['county', 'accountId', 'version', 'nextAction', 'dueOn', 'disposition', 'reason'],
+      6144,
+    ],
+  ],
   ['/api/pilot/workspace/move-parcel', ['POST', 'moveParcel', ['county', 'accountId', 'stage', 'version']]],
   ['/api/pilot/workspace/save-parcel', ['POST', 'saveParcel', ['county', 'accountId']]],
   ['/api/pilot/workspace/remove-parcel', ['POST', 'removeParcel', ['county', 'accountId']]],
@@ -21,6 +31,8 @@ const parcelOperations = new Set([
   'searchBexar',
   'listSaved',
   'listBoard',
+  'listFollowups',
+  'saveFollowup',
   'moveParcel',
   'saveParcel',
   'removeParcel',
@@ -84,7 +96,7 @@ export async function serveWorkspace(req, res, origin, workspace, json) {
     if (values.length) return json(400);
     if (isParcelOperation && !raw) return json(401);
   } else if (!validSupabaseAccessToken(token)) return json(401);
-  const body = await readPilotBody(req, route[2], isParcelOperation ? 1024 : 256);
+  const body = await readPilotBody(req, route[2], route[3] ?? (isParcelOperation ? 1024 : 256));
   if (!body) return json(400);
   if (isParcelOperation) {
     const { status, ...result } = await workspace[operation](raw, body);

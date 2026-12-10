@@ -183,6 +183,44 @@ li small {
   max-width: 18rem;
   margin-top: 0.7rem;
 }
+#saved-views {
+  margin: 1rem 0;
+  gap: 0.4rem;
+}
+#saved-views [aria-pressed='true'] {
+  color: white;
+  background: #245c56;
+}
+.parcel-followup {
+  overflow-wrap: anywhere;
+}
+.parcel-followup p {
+  margin: 0.4rem 0;
+}
+.followup-action {
+  font-weight: 600;
+}
+.followup-date[data-urgency='overdue'] {
+  color: #8a321e;
+  font-weight: 650;
+}
+.followup-date[data-urgency='today'] {
+  color: #775210;
+  font-weight: 650;
+}
+.parcel-followup summary {
+  margin: 0.5rem 0;
+  color: #185c56;
+  cursor: pointer;
+}
+.parcel-followup form {
+  margin: 0.5rem 0;
+  gap: 0.5rem;
+}
+#saved-parcels .parcel-followup label {
+  max-width: 32rem;
+  margin: 0;
+}
 li a {
   display: inline-block;
   margin-top: 0.8rem;

@@ -14,6 +14,7 @@ const resources = new Map(
     ['/pilot/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace-parcels.js', ['workspace-parcels.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace-saved-parcels.js', ['workspace-saved-parcels.js', 'text/javascript; charset=utf-8']],
+    ['/pilot/workspace-parcel-followup.js', ['workspace-parcel-followup.js', 'text/javascript; charset=utf-8']],
     ['/pilot/workspace-access.js', ['workspace-access.js', 'text/javascript; charset=utf-8']],
     ['/pilot/auth.js', ['auth.js', 'text/javascript; charset=utf-8']],
     ['/pilot/activation', ['activation.html', 'text/html; charset=utf-8']],

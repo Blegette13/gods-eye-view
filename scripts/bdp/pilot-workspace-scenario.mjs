@@ -340,6 +340,7 @@ export async function exercisePilotWorkspace({
         const signedOut = await api('list-saved', { cookie: previous, body: { county: '48029', after: '' } });
         assert.equal(signedOut.status, 401);
         assert.equal((await api('list-board', { cookie: previous, body: { county: '48029', after: '', stage: '' } })).status, 401);
+        assert.equal((await api('list-followups', { cookie: previous, body: { county: '48029', view: 'attention', after: '', stage: '' } })).status, 401);
         const token = await signInAtProvider(authOrigin, first);
         cookie2 = sessionCookie(await api('confirm', { token, body: await challenge(token, alternate) }));
         assert.notEqual(cookie2, previous);
@@ -364,7 +365,7 @@ export async function exercisePilotWorkspace({
         bexarChecks,
         savedChecks,
         exerciseBexarScreen: bexar && ((owner, member, signInAgain) =>
-          bexar.exerciseBexarScreen(owner, member, savedParcels?.exerciseSavedScreen, signInAgain)),
+          bexar.exerciseBexarScreen(owner, member, savedChecks?.exerciseScreen, signInAgain)),
         memberStatus: async () => (await api('', { cookie: cookie2 })).json(),
       }));
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='suspended' WHERE subject=$1", [

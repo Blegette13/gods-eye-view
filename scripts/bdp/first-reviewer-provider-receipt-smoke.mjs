@@ -246,6 +246,7 @@ export async function runFirstReviewerProviderProof(args) {
     exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup,
       bexar: bexar && { ...bexar, publicFetch }, savedParcels }));
   if (savedParcels) {
+    console.log('PASS five-parcel follow-ups: overdue and due-today actions appeared in order after a new sign-in. Completing an action removed it from Needs attention. Parked and passed parcels retained their reasons.');
     console.log('PASS acquisition board: the saved Bexar stage survived a new sign-in. Stage filters, account isolation and stale edits were verified.');
     console.log('PASS C14B2C3M: the member saved one Bexar parcel, signed out and reopened it after signing back in. Another account’s shortlist stayed private. Source withdrawal and county removal blocked access.');
     return;

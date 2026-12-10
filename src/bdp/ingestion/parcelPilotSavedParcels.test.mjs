@@ -10,6 +10,102 @@ const access = { grant: '3', release: '195cb5b2-7ca5-4d21-b13a-6564aaa79ae7' };
 const unexpected = () => assert.fail('Unexpected read or write');
 const boardRow = { accountId: '109766', stage: 'Screening', version: 'c491b4d0-d7b8-4682-8e01-1e4ec2da4fce' };
 
+test('follow-ups require an action and real calendar date together and a reason to park or pass', async () => {
+  const plan = {
+    county,
+    accountId: boardRow.accountId,
+    version: boardRow.version,
+    nextAction: 'Request utility letter',
+    dueOn: '2028-02-29',
+    disposition: 'Active',
+    reason: '',
+  };
+  const ops = createSavedParcelOperations(async (_raw, sql, values) => {
+    assert.match(sql, /personal_bexar_followups/);
+    assert.deepEqual(values, [
+      'edit',
+      109766,
+      null,
+      null,
+      plan.nextAction,
+      '2028-02-29',
+      'Active',
+      null,
+      boardRow.version,
+    ]);
+    return { row: { outcome: 'ok' } };
+  }, unexpected);
+  assert.deepEqual(await ops.saveFollowup('session', plan), { status: 200 });
+  const closed = createSavedParcelOperations(unexpected, unexpected);
+  for (const bad of [
+    { dueOn: '2027-02-29' },
+    { dueOn: '2026-13-01' },
+    { dueOn: '0000-12-21' },
+    { dueOn: '' },
+    { nextAction: '' },
+    { nextAction: '  ' },
+    { nextAction: 'a'.repeat(201) },
+    { nextAction: 'bad\u0000text' },
+    { nextAction: 'bad\ud800' },
+    { disposition: 'Parked' },
+    { disposition: 'Passed', reason: ' ' },
+    { disposition: 'Screening' },
+    { reason: null },
+    { version: 'stale' },
+    { county: '48453' },
+  ])
+    assert.deepEqual(await closed.saveFollowup('session', { ...plan, ...bad }), { status: 400 });
+});
+
+test('the attention queue pages by due date then numeric parcel ID and returns only active work due by the county day', async () => {
+  const due = {
+    ...boardRow,
+    nextAction: 'Review survey',
+    dueOn: '2026-12-08',
+    disposition: 'Active',
+    reason: null,
+  };
+  const input = { county, view: 'attention', after: '2026-12-07/99', stage: 'Screening' };
+  function list(rows, day = '2026-12-09') {
+    return createSavedParcelOperations(async (_raw, _sql, values) => {
+      assert.deepEqual(values, ['attention', 99, '2026-12-07', 'Screening']);
+      return { row: { outcome: 'ok', local_day: day, parcels: rows } };
+    }, unexpected).listFollowups('session', input);
+  }
+  assert.deepEqual(await list([{ ...due, internal: 'hidden' }]), {
+    status: 200,
+    county,
+    today: '2026-12-09',
+    stages: ACQUISITION_STAGES,
+    parcels: [due],
+    next: null,
+  });
+  for (const rows of [
+    [null],
+    [due, due],
+    [{ ...due, dueOn: '2026-12-10' }],
+    [{ ...due, stage: 'Acquired' }],
+    [{ ...due, disposition: 'Parked', reason: 'Awaiting survey' }],
+    [{ ...due, nextAction: null }],
+    [{ ...due, dueOn: '2026-12-07', accountId: '99' }],
+    [{ ...due, dueOn: '2026-12-09' }, due],
+  ])
+    assert.deepEqual(await list(rows), { status: 503 });
+  assert.deepEqual(await list([], '2026-02-30'), { status: 503 });
+  const closed = createSavedParcelOperations(unexpected, unexpected);
+  for (const bad of [
+    { after: '99' },
+    { after: '2026-02-30/99' },
+    { after: '2026-12-09/01' },
+    { after: '2026-12-09/99/trailing' },
+    { view: 'all' },
+    { view: 'private' },
+    { stage: 'missing' },
+  ]) {
+    assert.deepEqual(await closed.listFollowups('session', { ...input, ...bad }), { status: 400 });
+  }
+});
+
 test('a board page uses the chosen stage and a county-qualified cursor and returns only valid ordered references', async () => {
   const read = (rows) =>
     createSavedParcelOperations(async (handle, sql, args) => {
@@ -161,6 +257,7 @@ test('each shortlist operation checks the authenticated account and current sour
 test('only cookie-backed same-origin shortlist operations accept the member’s chosen parcel', async (t) => {
   const workspace = {
     listSaved: () => ({ status: 200, county, accountIds: [], next: null }),
+    saveFollowup: () => ({ status: 200 }),
     moveParcel: (_, body) => {
       assert.deepEqual(body, { county, ...boardRow });
       return { status: 200 };
@@ -187,6 +284,18 @@ test('only cookie-backed same-origin shortlist operations accept the member’s 
     });
   const page = { county, after: '' };
   const move = { county, ...boardRow };
+  const plan = {
+    ...parcel,
+    version: boardRow.version,
+    nextAction: '🌱'.repeat(200),
+    dueOn: '2026-12-10',
+    disposition: 'Parked',
+    reason: '🌱'.repeat(200),
+  };
+  assert.equal((await call('save-followup', plan)).status, 200);
+  assert.equal((await call('save-followup', { ...plan, subject: 'other' })).status, 400);
+  assert.equal((await call('save-followup', plan, { Cookie: '' })).status, 401);
+  assert.equal((await call('save-followup', plan, { Origin: 'https://example.org' })).status, 403);
   assert.equal((await call('move-parcel', move)).status, 200);
   assert.equal((await call('move-parcel', { ...move, subject: 'someone' })).status, 400);
   assert.equal((await call('move-parcel', move, { Cookie: '' })).status, 401);

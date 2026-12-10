@@ -1,3 +1,5 @@
+import { parcelFollowup } from './workspace-parcel-followup.js';
+
 export function connectSavedParcels(request, refreshAccess, openBexar, clearSearch) {
   const el = (id) => document.getElementById(id);
   const section = el('saved-panel'),
@@ -6,6 +8,13 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
   const previous = el('saved-previous'),
     next = el('saved-next'),
     filter = el('saved-stage-filter');
+  const views = [...el('saved-views').querySelectorAll('button')];
+  const emptyView = {
+    attention: 'No active follow-ups are due.',
+    parked: 'No parked parcels.',
+    passed: 'No passed parcels.',
+  };
+  let view = 'all';
   const county = '48029';
   let openAtBoard = location.hash === '#saved-panel';
   let session,
@@ -17,6 +26,7 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     writing = value;
     el('refresh-saved').disabled = value;
     filter.disabled = value;
+    for (const button of views) button.disabled = value;
     for (const save of document.querySelectorAll('#parcel-results button')) save.disabled = value;
   }
   function clearList() {
@@ -25,12 +35,18 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     list.replaceChildren();
     previous.hidden = next.hidden = true;
   }
+  function selectView(value) {
+    view = value;
+    for (const button of views) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+    filter.value = '';
+  }
   function reset() {
     session?.abort();
     session = null;
     setWriting(false);
     cursors = [''];
     filter.replaceChildren(new Option('All stages', ''));
+    selectView('all');
     clearList();
     message.textContent = '';
     section.hidden = true;
@@ -44,7 +60,8 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     b.onclick = action;
     return b;
   }
-  function row({ accountId: id, stage, version }, stages) {
+  function row(parcel, stages, today) {
+    const { accountId: id, stage, version } = parcel;
     const li = document.createElement('li'),
       title = document.createElement('strong');
     title.textContent = 'Bexar County · Parcel ' + id;
@@ -63,7 +80,10 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
       button('Open latest record', () => openBexar(id), 'Open latest record for parcel ' + id),
       button('Remove', () => change('remove-parcel', id), 'Remove parcel ' + id + ' from shortlist'),
     );
-    li.append(title, label, controls);
+    const followup = parcelFollowup(parcel, today, (fields, control, confirmation) =>
+      change('save-followup', id, { ...fields, version }, control, confirmation),
+    );
+    li.append(title, followup, label, controls);
     return li;
   }
   async function load(pages, confirmation = '') {
@@ -74,8 +94,8 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     reading = controller;
     const selected = filter.value;
     try {
-      const { status, data } = await request('list-board', {
-        body: { county, after: pages.at(-1), stage: selected },
+      const { status, data } = await request('list-followups', {
+        body: { county, view, after: pages.at(-1), stage: selected },
         signal: controller.signal,
       });
       if (reading !== controller) return;
@@ -89,12 +109,14 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
         throw new Error();
       if (filter.options.length === 1) filter.append(...data.stages.map((name) => new Option(name, name)));
       if (!data.parcels.length && pages.length > 1) return load([''], confirmation);
-      list.replaceChildren(...data.parcels.map((parcel) => row(parcel, data.stages)));
+      list.replaceChildren(...data.parcels.map((parcel) => row(parcel, data.stages, data.today)));
       cursors = pages;
       previous.hidden = pages.length === 1;
       next.hidden = !data.next;
       next.onclick = () => load([...pages, data.next]);
-      const empty = selected ? 'No saved parcels in ' + selected + '.' : 'No saved parcels yet.';
+      const empty = selected
+        ? (view === 'all' ? 'No saved parcels in ' : 'No matches in ') + selected + '.'
+        : (emptyView[view] ?? 'No saved parcels yet.');
       message.textContent = confirmation || (data.parcels.length ? '' : empty);
     } catch {
       if (reading === controller) {
@@ -105,10 +127,10 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
       }
     }
   }
-  async function change(operation, id, fields = {}, control = null) {
+  async function change(operation, id, fields = {}, control = null, confirmation = '') {
     if (!session || writing) return;
     const { signal } = session;
-    const restoreFocus = control && document.activeElement === control;
+    const restoreFocus = control && list.contains(document.activeElement);
     setWriting(true);
     clearList();
     const save = operation === 'save-parcel';
@@ -117,22 +139,27 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
       'move-parcel': 'Saving acquisition stage…',
       'save-parcel': 'Checking the current BCAD record…',
       'remove-parcel': 'Removing parcel…',
+      'save-followup': 'Saving follow-up and decision…',
     };
     message.textContent = progress[operation];
     try {
       const { status } = await request(operation, { body: { county, accountId: id, ...fields }, signal });
       if (signal.aborted) return;
       if (status === 401 || status === 403) return await refreshAccess(status);
-      if (move && status === 409)
-        return await load(cursors, 'This parcel changed in another session. Review its current stage.');
-      if (move && status === 404) return await load(cursors, 'This parcel was removed from your board.');
+      if (status === 409)
+        return await load(
+          cursors,
+          'This parcel changed in another session. Review the latest saved details.',
+        );
+      if (!save && status === 404) return await load(cursors, 'This parcel was removed from your board.');
       if (status === 404 && save) {
         clearSearch();
         return await load([''], 'Parcel ' + id + ' is no longer in the published source.');
       }
       if (status !== 200) throw new Error();
       if (move) return await load(cursors, 'Parcel ' + id + ' moved to ' + fields.stage + '.');
-      if (save) filter.value = '';
+      if (operation === 'save-followup') return await load(cursors, confirmation);
+      if (save) selectView('all');
       await load(save ? [''] : cursors, 'Parcel ' + id + (save ? ' saved.' : ' removed.'));
     } catch {
       if (!signal.aborted) {
@@ -142,11 +169,17 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     } finally {
       if (!signal.aborted) {
         setWriting(false);
-        if (restoreFocus && document.activeElement === document.body) (el(control.id) ?? filter).focus();
+        if (restoreFocus && document.activeElement === document.body)
+          (el(control.id) ?? views.find((button) => button.dataset.view === view)).focus();
       }
     }
   }
   previous.onclick = () => load(cursors.slice(0, -1));
+  for (const button of views)
+    button.onclick = () => {
+      selectView(button.dataset.view);
+      void load(['']);
+    };
   filter.onchange = () => load(['']);
   el('refresh-saved').onclick = () => {
     if (!writing) void load(['']);
