@@ -2,6 +2,8 @@
 
 The map preview stores its shortlist in the open tab. On a pilot-enabled map, **Acquisition board** opens the member's private Bexar board, where saved parcels, acquisition stages, dated follow-ups and decision reasons survive sign-out. **Needs attention** lists active follow-ups due in Bexar County. **Map shortlist** opens the temporary map workflow described below. [Signed-in acquisition board](STEP-40C-62D-C14B2C3M-PILOT-SAVED-PARCELS.md)
 
+The Bexar collaboration pilot adds shared projects, accountable owners and a supervisor decision queue. [Collaborative acquisition boards](STEP-40C-62D-C14-PROJECT-ACQUISITION-BOARDS.md)
+
 ## Customer journey
 
 1. **Pre-map discovery.** Before `application.start()` constructs Cesium or initializes live feeds, the user receives a full-screen, accessible intake with optional land purpose, maximum purchase budget, five-digit ZIP, minimum acres and maximum acres. There is a prominent **Explore without criteria** action. All input is validated; no assumption is substituted for missing preferences.

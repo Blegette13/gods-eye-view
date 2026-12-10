@@ -30,6 +30,11 @@
           <h2>Your pilot account</h2>
           <button id="logout" class="secondary">Sign out</button>
         </div>
+        <nav id="board-shortcuts" class="controls" aria-label="Acquisition boards" hidden>
+          <button type="button" class="secondary" id="private-shortcut">My private board</button>
+          <button type="button" class="secondary" id="project-shortcut">Project board</button>
+          <button type="button" class="secondary" id="supervisor-shortcut" hidden>Decisions needed</button>
+        </nav>
         <dl class="member-details">
           <dt>County assignments</dt>
           <dd id="assigned"></dd>
@@ -83,6 +88,7 @@
       </section>
       <section id="saved-panel" hidden tabindex="-1" aria-labelledby="board-heading">
         <h2 id="board-heading">My acquisition board</h2>
+        <button type="button" class="secondary" id="my-project-work" hidden>My project assignments</button>
         <p>Needs attention shows active follow-ups due today or earlier in Bexar County, oldest first.</p>
         <div id="saved-views" class="controls" role="group" aria-label="Board view">
           <button type="button" class="secondary" data-view="all" aria-pressed="true">All saved</button>
@@ -121,6 +127,41 @@
           <button type="button" class="secondary" id="refresh-saved">Refresh list</button>
         </div>
       </section>
+      <section id="project-panel" hidden tabindex="-1" aria-labelledby="project-heading">
+        <h2 id="project-heading">Project boards</h2>
+        <div class="project-filters">
+          <label>Organization<select id="project-org"></select></label>
+          <label id="project-select-label">Project<select id="project-select"></select></label>
+        </div>
+        <div class="controls project-tabs" id="project-tabs" role="group" aria-label="Project workspace">
+          <button type="button" class="secondary" data-tab="project">Project board</button>
+          <button type="button" class="secondary" data-tab="mine">My assignments</button>
+          <button type="button" class="secondary" data-tab="supervisor" hidden>Supervisor overview</button>
+        </div>
+        <div id="project-settings"></div>
+        <div id="project-controls" class="project-filters"></div>
+        <h3 id="project-view-title"></h3>
+        <p id="project-message" role="status" aria-live="polite"></p>
+        <ul id="project-cards" aria-label="Project parcels"></ul>
+        <div class="controls">
+          <button type="button" class="secondary" id="project-prev" hidden>Previous page</button>
+          <button type="button" class="secondary" id="project-next" hidden>Next page</button>
+          <button type="button" class="secondary" id="project-refresh">Refresh projects</button>
+        </div>
+      </section>
+      <template id="project-share-template">
+        <dialog id="project-share" aria-labelledby="project-share-title">
+          <h2 id="project-share-title">Add parcel to project</h2>
+          <p id="project-share-audience"></p>
+          <form id="project-share-form">
+            <label>Share with project<select name="project" required></select></label>
+            <label class="project-check"><input type="checkbox" name="includeAction" /> Include my next action and due date</label>
+            <label class="project-check"><input type="checkbox" name="includeNote" /> Include my decision note</label>
+            <div id="project-share-preview"></div>
+            <div class="controls"><button type="submit">Share parcel</button><button type="button" class="secondary" id="project-share-cancel">Cancel</button></div>
+          </form>
+        </dialog>
+      </template>
       <p id="status" role="status" aria-live="polite">Checking your session…</p>
       <button type="button" id="retry" hidden>Check session again</button>
       <p><a href="/pilot/invitations">Your invitations</a></p>

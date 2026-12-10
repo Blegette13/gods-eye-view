@@ -1,4 +1,5 @@
 import { validSupabaseAccessToken } from '../providers/bdp-supabase-auth-user-verifier.js';
+import { projectCommands } from '../providers/bdp-project-boards.js';
 
 const cookieName = '__Host-ldos_pilot';
 const cookiePolicy = '; Path=/; Secure; HttpOnly; SameSite=Strict';
@@ -27,6 +28,7 @@ const routes = new Map([
   ['/api/pilot/workspace/remove-parcel', ['POST', 'removeParcel', ['county', 'accountId']]],
 ]);
 const parcelOperations = new Set([
+  'projectBoards',
   'search',
   'searchBexar',
   'listSaved',
@@ -37,6 +39,9 @@ const parcelOperations = new Set([
   'saveParcel',
   'removeParcel',
 ]);
+for (const [command, fields] of Object.entries(projectCommands)) {
+  routes.set('/api/pilot/workspace/projects/' + command, ['POST', 'projectBoards', fields, 9500, command]);
+}
 
 export async function readPilotBody(req, fields, maxBytes = 256) {
   const length = req.headers['content-length'];
@@ -99,7 +104,9 @@ export async function serveWorkspace(req, res, origin, workspace, json) {
   const body = await readPilotBody(req, route[2], route[3] ?? (isParcelOperation ? 1024 : 256));
   if (!body) return json(400);
   if (isParcelOperation) {
-    const { status, ...result } = await workspace[operation](raw, body);
+    const { status, ...result } = operation === 'projectBoards'
+      ? await workspace.projectBoards(raw, route[4], body)
+      : await workspace[operation](raw, body);
     return json(status, result);
   }
   if (operation === 'confirm') {

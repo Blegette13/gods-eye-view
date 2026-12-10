@@ -33,3 +33,5 @@ With Docker Desktop running, paste this block into PowerShell Window 2.
 Windows retrieves the public San Antonio City Hall example and uses those replies with temporary accounts and PostgreSQL 17. The five-parcel rehearsal adds four fictional board entries to the public example. After a fresh sign-in, the member can identify the oldest overdue action, complete it and retrieve the reasons for parked and passed parcels. Each run starts with a new disposable database. A successful run prints **PASS five-parcel follow-ups**, **PASS acquisition board** and **PASS C14B2C3M**. The protected Windows development database uses its own recovery and installation procedures.
 
 On December 9, 2026, the operator reported **PASS C14B2C3M** on Windows at `f717b50`. The member saved one Bexar parcel, signed out, signed back in and reopened it. Another account’s shortlist stayed private. Withdrawing the source and removing the member’s Bexar access each blocked access.
+
+Members in the collaborative pilot can share a selected private parcel with a project. [Project roles and the supervisor workflow](STEP-40C-62D-C14-PROJECT-ACQUISITION-BOARDS.md)

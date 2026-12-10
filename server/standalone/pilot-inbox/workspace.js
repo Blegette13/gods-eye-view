@@ -1,6 +1,7 @@
 import { signIn } from './auth.js';
 import { enterWorkspace, workspaceRequest } from './workspace-access.js';
 import { connectParcelSearch } from './workspace-parcels.js';
+import { connectProjectBoards } from './workspace-projects.js';
 
 const el = (id) => document.getElementById(id);
 const peers = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ldos-pilot-session') : null;
@@ -8,13 +9,16 @@ const date = (value) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 let expiryTimer,
   generation = 0;
-const parcelSearch = connectParcelSearch(workspaceRequest, async (status) => {
+const refreshAccess = async (status) => {
   if ((await load()) && status === 403)
-    el('status').textContent = 'Your county access changed. Your assignments have been refreshed.';
-});
+    el('status').textContent = 'Your access changed. Your assignments have been refreshed.';
+};
+const parcelSearch = connectParcelSearch(workspaceRequest, refreshAccess);
+const projects = connectProjectBoards(workspaceRequest, refreshAccess, parcelSearch.openBexar);
 function clearMember() {
   clearTimeout(expiryTimer);
   parcelSearch.reset();
+  projects.reset();
   el('member').hidden = true;
   for (const id of ['assigned', 'reference', 'expires']) el(id).textContent = '';
 }
@@ -54,11 +58,14 @@ async function load() {
       el('assigned').replaceChildren(list);
     } else el('assigned').textContent = 'No counties assigned';
     el('status').textContent = '';
+    const shared = data.projectBoardsAvailable === true;
+    if (shared) projects.show();
     if (data.parcelSearchAvailable === true)
       parcelSearch.setCounties(
         data.counties,
         data.bexarLiveAvailable === true,
         data.savedParcelsAvailable === true,
+        shared ? projects.share : null,
       );
     el('expires').textContent = date(data.expiresAt);
     el('expires').title = data.expiresAt;
@@ -91,6 +98,7 @@ el('refresh').onclick = el('retry').onclick = load;
 el('logout').onclick = async () => {
   ++generation;
   parcelSearch.reset();
+  projects.reset();
   el('logout').disabled = true;
   try {
     const { status } = await workspaceRequest('logout');
@@ -109,7 +117,7 @@ peers?.addEventListener('message', (event) => {
   if (event.data === 'signed_out') void load();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) parcelSearch.reset();
+  if (document.hidden) { parcelSearch.reset(); projects.reset(); }
   else if (!el('member').hidden) void load();
 });
 addEventListener('pageshow', () => void load());

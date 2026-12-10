@@ -278,29 +278,40 @@ export async function exercisePilotActivation(context) {
     { code: '42501' },
   );
 
+  async function enrollNext() {
+    const person = await createTestUser();
+    const invite = await issue(ownerToken, person.subject);
+    assert.ok(invite);
+    assert.equal((await inbox.accept(person.token, invite)).status, 200);
+    const requestId = (await inbox.list(person.token)).invitations[0].requestId;
+    await waitForEnrollmentReviewClock(admin, requestId);
+    const review = await verifyReviewer();
+    const evidence = await createEnrollmentReviewEvidence(
+      provider,
+      roster.candidateSubject,
+      pools.provider,
+    )(review, requestId);
+    assert.equal(await approveSuspendedEnrollment(pools.reviewer, requestId, evidence), evidence);
+    assert.equal(await executeSuspendedEnrollment(pools.enrollment, requestId, evidence), person.subject);
+    const opened = await activation.open(review, requestId);
+    assert.equal(opened.status, 201);
+    return { person, requestId, opened };
+  }
+
+  if (context.projectProof) {
+    const extra = [];
+    for (let i = 0; i < 3; i++) {
+      const { person, opened } = await enrollNext();
+      await waitForFactorClock(admin, opened.action);
+      assert.equal((await activation.confirm(await verifyReviewer(), opened.action)).status, 200);
+      extra.push(person);
+    }
+    await context.projectProof({ first, extra });
+    return;
+  }
+
   // Hold a second genuine approval before execution, then revoke its reviewer.
-  const second = await createTestUser();
-  const invite = await issue(ownerToken, second.subject);
-  assert.ok(invite);
-  assert.equal((await inbox.accept(second.token, invite)).status, 200);
-  const secondRequest = (await inbox.list(second.token)).invitations[0].requestId;
-  await waitForEnrollmentReviewClock(admin, secondRequest);
-  const secondReview = await verifyReviewer();
-  const enrollmentProof = await createEnrollmentReviewEvidence(
-    provider,
-    roster.candidateSubject,
-    pools.provider,
-  )(secondReview, secondRequest);
-  assert.equal(
-    await approveSuspendedEnrollment(pools.reviewer, secondRequest, enrollmentProof),
-    enrollmentProof,
-  );
-  assert.equal(
-    await executeSuspendedEnrollment(pools.enrollment, secondRequest, enrollmentProof),
-    second.subject,
-  );
-  const opened = await activation.open(secondReview, secondRequest);
-  assert.equal(opened.status, 201);
+  const { person: second, requestId: secondRequest, opened } = await enrollNext();
   await waitForFactorClock(admin, opened.action);
   const secondToken = await verifyReviewer();
   let pendingReceipt;

@@ -12,22 +12,22 @@ const dispositions = ['Active', 'Parked', 'Passed'];
 const pageSize = 20;
 const maxPropertyId = 2_147_483_647;
 
-function validId(value) {
+export function validId(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= maxPropertyId;
 }
 
-function validDay(value) {
+export function validDay(value) {
   if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(value + 'T00:00:00Z');
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
-function validNote(value) {
+export function validNote(value, limit = 200) {
   return (
     typeof value === 'string' &&
     value !== '' &&
     value === value.trim() &&
-    Array.from(value).length <= 200 &&
+    Array.from(value).length <= limit &&
     value.isWellFormed() &&
     !/[\u0000-\u001f\u007f-\u009f]/u.test(value)
   );

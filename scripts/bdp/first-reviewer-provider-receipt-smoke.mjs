@@ -89,7 +89,7 @@ async function proveExpiry(admin, pools, roster, ceremony, pending) {
 }
 
 async function exerciseReceipts(context, stages) {
-  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup, bexar, savedParcels } = stages;
+  const { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup, bexar, savedParcels, projectBoards } = stages;
   const { database, issuer, provider, roster, passwordTokens, completeMfa } = context;
   const connection = { ...database, database: 'postgres', ssl: false, connectionTimeoutMillis: 5000 };
   const setup = new Client(connection);
@@ -112,6 +112,7 @@ async function exerciseReceipts(context, stages) {
     if (parcelLookup) await parcelLookup.installPilotParcelSearch(admin);
     if (bexar) await bexar.installBexarLookup(admin);
     if (savedParcels) await savedParcels.installSavedParcels(admin);
+    if (projectBoards) await projectBoards.installProjectBoards(admin);
     for (const [name, user] of Object.entries({ provider: 'ldos_bootstrap_provider_login', security: 'ldos_bootstrap_security',
       operations: 'ldos_bootstrap_operations', executor: 'ldos_bootstrap_executor', recovery: 'ldos_bootstrap_recovery' })) {
       const password = secret();
@@ -175,7 +176,8 @@ async function exerciseReceipts(context, stages) {
     let verifyRevoked;
     if (delivery) {
       const afterActivation = workspace && (state => workspace.exercisePilotWorkspace({ ...state, countyAccess, parcelLookup, bexar, savedParcels }));
-      verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, afterActivation);
+      const projectProof = projectBoards && (state => projectBoards.exerciseProjectBoards({ ...state, publicFetch: bexar.publicFetch }));
+      verifyRevoked = await delivery.exerciseInvitationDelivery(enrolledContext, pilotOwner, activation, afterActivation, projectProof);
     } else if (enrollment) {
       const prepare = pilot ? state => pilot.exercisePilotInvitations(state, pilotOwner) : undefined;
       verifyRevoked = await enrollment.exerciseSuspendedEnrollment(enrolledContext, prepare);
@@ -186,7 +188,7 @@ async function exerciseReceipts(context, stages) {
     const totals = await admin.query('SELECT (SELECT count(*)::int FROM ldos_app_auth.accounts) AS accounts,' +
       '(SELECT count(*)::int FROM ldos_app_auth.sessions) AS sessions,(SELECT count(*)::int FROM ldos_app_auth.county_grants' +
       (countyAccess ? " WHERE grant_state='allowed'" : '') + ') AS grants');
-    assert.equal(totals.rows[0].accounts, activation ? 2 : enrollment ? 1 : 0);
+    assert.equal(totals.rows[0].accounts, projectBoards ? 4 : activation ? 2 : enrollment ? 1 : 0);
     assert.equal(totals.rows[0].grants, 0);
     if (workspace) assert.ok(totals.rows[0].sessions >= 2);
     else assert.equal(totals.rows[0].sessions, 0);
@@ -219,10 +221,11 @@ function dockerProof(mode, publicReplies) {
 
 export async function runFirstReviewerProviderProof(args) {
   const modes = ['--enroll-suspended', '--pilot-invitations', '--invitation-delivery', '--pilot-activation',
-    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search', '--bexar-live-lookup', '--pilot-saved-parcels'];
+    '--pilot-workspace', '--pilot-county-access', '--pilot-parcel-search', '--bexar-live-lookup', '--pilot-saved-parcels', '--pilot-project-boards'];
   const mode = modes.includes(args.at(-1)) ? args.at(-1) : null;
   const base = mode ? args.slice(0, -1) : args;
-  const savedParcels = mode === '--pilot-saved-parcels' ? await import('./pilot-saved-parcels-scenario.mjs') : null;
+  const projectBoards = mode === '--pilot-project-boards' ? await import('./pilot-project-boards-scenario.mjs') : null;
+  const savedParcels = (projectBoards || mode === '--pilot-saved-parcels') ? await import('./pilot-saved-parcels-scenario.mjs') : null;
   const bexar = (savedParcels || mode === '--bexar-live-lookup') ? await import('./pilot-bexar-live-scenario.mjs') : null;
   if (base.length === 1 && base[0] === '--disposable-only') {
     const replies = bexar && await bexar.capturePublicReplies();
@@ -244,7 +247,11 @@ export async function runFirstReviewerProviderProof(args) {
   const publicFetch = bexar && (stdin ? await bexar.readPublicReplies(process.stdin) : fetch);
   await runDisposableCustodianProvider([base[0], base[2], base[3]], context =>
     exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup,
-      bexar: bexar && { ...bexar, publicFetch }, savedParcels }));
+      bexar: bexar && { ...bexar, publicFetch }, savedParcels, projectBoards }));
+  if (projectBoards) {
+    console.log('PASS collaborative acquisition pilot: four signed-in accounts verified private sharing, project membership, assignment, the supervisor decision queue, history and access removal.');
+    return;
+  }
   if (savedParcels) {
     console.log('PASS five-parcel follow-ups: overdue and due-today actions appeared in order after a new sign-in. Completing an action removed it from Needs attention. Parked and passed parcels retained their reasons.');
     console.log('PASS acquisition board: the saved Bexar stage survived a new sign-in. Stage filters, account isolation and stale edits were verified.');

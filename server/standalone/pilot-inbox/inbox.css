@@ -245,3 +245,96 @@ dialog h2 {
 .verification-status {
   line-height: 1.5;
 }
+
+#project-panel,
+#my-project-work {
+  margin-top: 1rem;
+}
+.project-filters,
+.project-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin: 1rem 0;
+}
+.project-filters > label {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.project-tabs [aria-pressed='true'] {
+  background: #245c56;
+  color: white;
+}
+.project-card {
+  overflow-wrap: anywhere;
+}
+.project-card > p {
+  margin: 0.35rem 0;
+}
+#project-panel details {
+  margin: 0.7rem 0;
+}
+#project-panel summary {
+  color: #185c56;
+  cursor: pointer;
+}
+#project-panel form {
+  gap: 0.7rem;
+  margin: 0.7rem 0 1rem;
+}
+#project-panel .controls,
+#project-share .controls {
+  flex-wrap: wrap;
+}
+.project-decision {
+  border-left: 3px solid #ad762d;
+  background: #faf4e8;
+  padding: 0.8rem 1rem;
+  margin: 0.7rem 0;
+}
+.project-decision p {
+  margin: 0.35rem 0;
+}
+.project-decision small,
+.project-decision a {
+  display: block;
+}
+.project-visibility {
+  display: block;
+  margin: 0.2rem 0;
+  color: #47605d;
+}
+.project-check {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.project-check input {
+  flex: none;
+  width: 1.15rem;
+  min-height: 1.15rem;
+}
+#project-share-preview {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+#project-settings ol,
+#project-cards ol {
+  padding-inline-start: 1.6rem;
+}
+#project-settings ol p,
+#project-cards ol p {
+  margin: 0.25rem 0;
+}
+.project-form-error {
+  color: #862c1a;
+}
+
+#board-shortcuts {
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+
+#project-share-preview p {
+  margin: 0.4rem 0;
+}

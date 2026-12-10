@@ -21,7 +21,7 @@ export async function installPilotWorkspace(admin, pools, openPool) {
   pools.workspace = openPool('ldos_workspace_login', password);
 }
 
-function fixtureProvider(provider, authOrigin) {
+export function fixtureProvider(provider, authOrigin) {
   const issuer = provider.projectUrl + '/auth/v1';
   return {
     ...provider,
@@ -36,7 +36,7 @@ function fixtureProvider(provider, authOrigin) {
   };
 }
 
-function requests(origin) {
+export function requests(origin) {
   const endpoint = origin + '/api/pilot/workspace';
   return async (operation = '', { token, body, cookie, site = origin } = {}) =>
     fetch(endpoint + (operation ? '/' + operation : ''), {
@@ -52,7 +52,7 @@ function requests(origin) {
     });
 }
 
-function sessionCookie(reply) {
+export function sessionCookie(reply) {
   assert.equal(reply.status, 200);
   const cookie = reply.headers.get('set-cookie');
   assert.ok(
@@ -63,7 +63,7 @@ function sessionCookie(reply) {
   return cookie.split(';')[0];
 }
 
-async function signInAtProvider(origin, user) {
+export async function signInAtProvider(origin, user) {
   const res = await fetch(origin + '/token?grant_type=password', {
     method: 'POST',
     redirect: 'error',
@@ -106,22 +106,22 @@ async function proofInBrowser(origin, user, device, request, executablePath) {
     if (!device) {
       await page.waitForFunction(() =>
         document
-          .querySelector('dialog .verification-status')
+          .querySelector('dialog[open] .verification-status')
           ?.textContent.includes('Set it up with your identity provider'),
       );
-      assert.equal(await page.$eval('dialog form', (f) => f.hidden), true);
+      assert.equal(await page.$eval('dialog[open] form', (f) => f.hidden), true);
       assert.ok(!(await browser.cookies()).some((c) => c.name === '__Host-ldos_pilot'));
       return;
     }
     await page.waitForSelector('a[href="/pilot/workspace"]', { visible: true });
     await page.click('a[href="/pilot/workspace"]');
-    await page.waitForSelector('dialog form:not([hidden])');
-    await page.select('dialog select', device.path.split('/').at(-1));
+    await page.waitForSelector('dialog[open] form:not([hidden])');
+    await page.select('dialog[open] select', device.path.split('/').at(-1));
     const code = await device.nextCode();
-    await page.type('dialog input', code);
-    await page.click('dialog button[type=submit]');
-    await page.waitForSelector('dialog .retry:not([hidden])', { timeout: 15000 });
-    await page.click('dialog .retry');
+    await page.type('dialog[open] input', code);
+    await page.click('dialog[open] button[type=submit]');
+    await page.waitForSelector('dialog[open] .retry:not([hidden])', { timeout: 15000 });
+    await page.click('dialog[open] .retry');
     await page.waitForSelector('#member:not([hidden])', { timeout: 15000 });
     assert.equal(await page.$eval('#reference', (e) => e.textContent), request);
     assert.equal(await page.$eval('#assigned', (e) => e.textContent), 'No counties assigned');

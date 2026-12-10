@@ -179,8 +179,9 @@ export function connectParcelSearch(request, refreshAccess) {
   };
   return {
     reset,
+    openBexar: openSavedParcel,
     clearResults,
-    setCounties(assignments, enableBexar = false, enableSaved = false) {
+    setCounties(assignments, enableBexar = false, enableSaved = false, shareParcel = null) {
       reset();
       bexarLive = enableBexar;
       source.value = 'live';
@@ -192,7 +193,7 @@ export function connectParcelSearch(request, refreshAccess) {
         selectionChanged();
       }
       const hasBexar = enableBexar && assignments.some((c) => c.fips === '48029');
-      if (hasBexar && enableSaved) saved.show();
+      if (hasBexar && enableSaved) saved.show(shareParcel);
       const fromMap = /^#bexar-([1-9]\d{0,9})$/.exec(location.hash);
       if (fromMap && Number(fromMap[1]) <= 2147483647) {
         history.replaceState(null, '', location.pathname);

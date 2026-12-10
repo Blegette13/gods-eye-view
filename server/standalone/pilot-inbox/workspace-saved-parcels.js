@@ -15,6 +15,7 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     passed: 'No passed parcels.',
   };
   let view = 'all';
+  let shareParcel = null;
   const county = '48029';
   let openAtBoard = location.hash === '#saved-panel';
   let session,
@@ -41,6 +42,7 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     filter.value = '';
   }
   function reset() {
+    shareParcel = null;
     session?.abort();
     session = null;
     setWriting(false);
@@ -83,7 +85,15 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
     const followup = parcelFollowup(parcel, today, (fields, control, confirmation) =>
       change('save-followup', id, { ...fields, version }, control, confirmation),
     );
-    li.append(title, followup, label, controls);
+    li.append(title);
+    if (shareParcel) {
+      const visibility = document.createElement('small');
+      visibility.className = 'project-visibility';
+      visibility.textContent = 'Private';
+      li.append(visibility);
+      controls.prepend(button('Add to project', () => shareParcel(parcel), 'Add parcel ' + id + ' to project'));
+    }
+    li.append(followup, label, controls);
     return li;
   }
   async function load(pages, confirmation = '') {
@@ -186,8 +196,9 @@ export function connectSavedParcels(request, refreshAccess, openBexar, clearSear
   };
   return {
     reset,
-    show() {
+    show(onShare = null) {
       reset();
+      shareParcel = onShare;
       session = new AbortController();
       section.hidden = false;
       if (openAtBoard) {

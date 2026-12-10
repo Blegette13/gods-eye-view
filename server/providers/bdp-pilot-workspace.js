@@ -3,6 +3,7 @@ import { createPilotMemberMfaVerifier, isCustodianUuid } from './bdp-custodian-a
 import { createPilotParcelSearch } from './bdp-pilot-parcel-search.js';
 import { createBexarWorkspaceSearch } from './bdp-pilot-bexar-live.js';
 import { createSavedParcelOperations } from './bdp-pilot-saved-parcels.js';
+import { createProjectBoards } from './bdp-project-boards.js';
 import {
   confirmedSupabaseSubject,
   readSupabaseAuthJson,
@@ -34,6 +35,7 @@ export function createPilotWorkspace({
   parcelSearch = false,
   bexarLive = false,
   savedParcels = false,
+  projectBoards = false,
   publicParcelFetch = fetch,
 }) {
   const config = resolveSupabaseAuthConfig(provider);
@@ -134,6 +136,7 @@ export function createPilotWorkspace({
     parcelSearch === true && bexarLive === true && createBexarWorkspaceSearch(readMember, publicParcelFetch);
   const shortlist =
     searchBexar && savedParcels === true && createSavedParcelOperations(readMember, searchBexar);
+  const projects = shortlist && projectBoards === true && createProjectBoards(readMember);
   return Object.freeze({
     async options(token) {
       const { status, factors } = await eligible(token);
@@ -243,12 +246,14 @@ export function createPilotWorkspace({
         ...(searchBexar && row.counties.some((c) => c.fips === '48029') && {
           bexarLiveAvailable: true,
           ...(shortlist && { savedParcelsAvailable: true }),
+          ...(projects && { projectBoardsAvailable: true }),
         }),
       };
     },
     ...(parcelSearch === true && { search: createPilotParcelSearch(readMember) }),
     ...(searchBexar && { searchBexar }),
     ...shortlist,
+    ...(projects && { projectBoards: projects }),
     async logout(raw) {
       const digest = handleDigest(raw);
       if (digest) {

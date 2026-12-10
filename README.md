@@ -3,6 +3,7 @@
 >
 > **Important:** county parcel/search support is currently pilot-scoped, not statewide; geospatial and legal unknowns are never clearance. Check third-party dataset and API licensing before commercial use.
 > The [county coverage register](docs/TEXAS-COUNTY-PARCEL-COVERAGE.csv) lists all 254 counties by Census geographic ID. It tracks where a map adapter is configured, which records a signed-in member can search, and where personal acquisition stages are available. Source availability and the age of individual records can vary. [2026 Census county register](https://tigerweb.geo.census.gov/tigerwebmain/Files/acs26/tigerweb_acs26_county_tx.html)
+> The Bexar collaboration pilot lets teams share selected parcels, assign owners and resolve decisions across projects. [Project boards and supervisor rehearsal](docs/STEP-40C-62D-C14-PROJECT-ACQUISITION-BOARDS.md)
 
 ---
 
