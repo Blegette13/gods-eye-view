@@ -1,9 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { TEXAS_COUNTY_COUNT } from '../config/texas.js';
 import {
-  ACQUISITION_STAGES, LAND_PURPOSES, normalizeLandCriteria,
+  ACQUISITION_STAGES, LAND_PURPOSES, PILOT_COUNTIES, normalizeLandCriteria,
   createAcquisitionSession, acquisitionSnapshot, reviewLandCriteria,
 } from './session.js';
+
+test('the coverage register accounts for each Texas county and matches the configured pilot', () => {
+  const csv = readFileSync(new URL('../../../docs/TEXAS-COUNTY-PARCEL-COVERAGE.csv', import.meta.url), 'utf8');
+  const rows = csv.trim().split(/\r?\n/).slice(1).map((line) => line.split(','));
+  const pilot = new Map(PILOT_COUNTIES.map(({ fips, name }) => [fips, name]));
+  assert.equal(rows.length, TEXAS_COUNTY_COUNT);
+  assert.equal(new Set(rows.map(row => row[0])).size, TEXAS_COUNTY_COUNT);
+  assert.equal(new Set(rows.map(row => row[1])).size, TEXAS_COUNTY_COUNT);
+  assert.equal(rows.filter(row => row[2] === 'Configured').length, pilot.size);
+  for (const [id, name, map, lookup, board] of rows) {
+    assert.match(id, /^48\d{3}$/);
+    assert.equal(map, pilot.has(id) ? 'Configured' : 'Outside pilot');
+    if (pilot.has(id)) assert.equal(name, pilot.get(id));
+    assert.equal(lookup, id === '48029' ? 'Published BCAD records' : pilot.has(id) ? 'Samples and district link' : 'Outside pilot');
+    assert.equal(board, id === '48029' ? 'Development pilot' : 'Outside pilot');
+  }
+});
 
 test('criteria are optional, bounded and do not silently invent buyer targets', () => {
   assert.throws(() => normalizeLandCriteria(), /Select a supported Texas county/);

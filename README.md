@@ -2,6 +2,7 @@
 > This fork is being transformed into an independent, map-first land-development platform. The name and brand are **not finalized**. See the [Phase 2 architecture audit and roadmap](docs/PHASE-2-TRANSFORMATION.md). The existing Cesium foundation, land-intelligence pilots and secure evidence contracts remain intact. The original God's Eye View overview below is retained as upstream project documentation; its legacy layers are **not yet removed or disabled**.
 >
 > **Important:** county parcel/search support is currently pilot-scoped, not statewide; geospatial and legal unknowns are never clearance. Check third-party dataset and API licensing before commercial use.
+> The [county coverage register](docs/TEXAS-COUNTY-PARCEL-COVERAGE.csv) lists all 254 counties by Census geographic ID. It tracks where a map adapter is configured, which records a signed-in member can search, and where personal acquisition stages are available. Source availability and the age of individual records can vary. [2026 Census county register](https://tigerweb.geo.census.gov/tigerwebmain/Files/acs26/tigerweb_acs26_county_tx.html)
 
 ---
 

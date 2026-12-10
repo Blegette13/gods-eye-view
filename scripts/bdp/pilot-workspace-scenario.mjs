@@ -173,6 +173,7 @@ export async function exercisePilotWorkspace({
     },
   };
   const publicSource = bexar?.observePublicSource(bexar.publicFetch);
+  if (savedParcels) await savedParcels.upgradeSavedParcels(admin, provider.projectUrl + '/auth/v1', second.subject);
   const workspace = createPilotWorkspace({
     provider: fixtureProvider(provider, authOrigin),
     pool: observedPool,
@@ -338,6 +339,7 @@ export async function exercisePilotWorkspace({
         assert.equal((await api('logout', { cookie: previous })).status, 200);
         const signedOut = await api('list-saved', { cookie: previous, body: { county: '48029', after: '' } });
         assert.equal(signedOut.status, 401);
+        assert.equal((await api('list-board', { cookie: previous, body: { county: '48029', after: '', stage: '' } })).status, 401);
         const token = await signInAtProvider(authOrigin, first);
         cookie2 = sessionCookie(await api('confirm', { token, body: await challenge(token, alternate) }));
         assert.notEqual(cookie2, previous);
@@ -361,8 +363,8 @@ export async function exercisePilotWorkspace({
         exerciseParcelScreen: parcelLookup?.exerciseParcelScreen,
         bexarChecks,
         savedChecks,
-        exerciseBexarScreen: bexar && ((owner, member) =>
-          bexar.exerciseBexarScreen(owner, member, savedParcels?.exerciseSavedScreen)),
+        exerciseBexarScreen: bexar && ((owner, member, signInAgain) =>
+          bexar.exerciseBexarScreen(owner, member, savedParcels?.exerciseSavedScreen, signInAgain)),
         memberStatus: async () => (await api('', { cookie: cookie2 })).json(),
       }));
     await admin.query("UPDATE ldos_app_auth.accounts SET account_state='suspended' WHERE subject=$1", [

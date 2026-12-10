@@ -81,9 +81,12 @@
         </p>
         <p><a id="district-search" target="_blank" rel="noopener noreferrer"></a></p>
       </section>
-      <section id="saved-panel" hidden>
-        <h2>My parcel shortlist</h2>
-        <p>Saved Bexar property IDs stay on your account between sign-ins. Open one to check its current BCAD record.</p>
+      <section id="saved-panel" hidden tabindex="-1" aria-labelledby="board-heading">
+        <h2 id="board-heading">My acquisition board</h2>
+        <p>Your Bexar shortlist and acquisition stages stay with your account. Open a parcel to check its current BCAD record.</p>
+        <label>Show parcels in
+          <select id="saved-stage-filter"><option value="">All stages</option></select>
+        </label>
         <ul id="saved-parcels" aria-label="My saved parcels"></ul>
         <p id="saved-message" role="status" aria-live="polite"></p>
         <div class="controls">

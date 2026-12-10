@@ -36,6 +36,17 @@ export async function exerciseCountyScreens({
   }
   const clickCounty = async (page, action) =>
     page.click('button[aria-label="' + action + ' · Dallas County"]');
+  async function signInMember(page) {
+    await page.waitForSelector('#login:not([hidden])');
+    await page.type('#email', memberAccount.credentials.email);
+    await page.type('#password', memberAccount.credentials.password);
+    await page.click('#login-form button');
+    await page.waitForSelector('dialog form:not([hidden])');
+    await page.select('dialog select', memberDevice.path.split('/').at(-1));
+    await page.type('dialog input', await memberDevice.nextCode());
+    await page.click('dialog button[type="submit"]');
+    await page.waitForSelector('#member:not([hidden])');
+  }
   try {
     const { owner, ownerDevice, sponsor, teamDevice } = countyActors;
     const ownerPage = await managerLogin(owner, ownerDevice);
@@ -56,15 +67,7 @@ export async function exerciseCountyScreens({
     assert.equal(await managerPage.$$eval('#counties li', (rows) => rows.length), 6);
 
     const memberPage = await pageAt('/pilot/workspace');
-    await memberPage.waitForSelector('#login:not([hidden])');
-    await memberPage.type('#email', memberAccount.credentials.email);
-    await memberPage.type('#password', memberAccount.credentials.password);
-    await memberPage.click('#login-form button');
-    await memberPage.waitForSelector('dialog form:not([hidden])');
-    await memberPage.select('dialog select', memberDevice.path.split('/').at(-1));
-    await memberPage.type('dialog input', await memberDevice.nextCode());
-    await memberPage.click('dialog button[type="submit"]');
-    await memberPage.waitForSelector('#member:not([hidden])');
+    await signInMember(memberPage);
     assert.equal(await memberPage.$eval('#assigned', (e) => e.textContent), 'No counties assigned');
 
     // Interrupt the reply only after the actual assign request commits.
@@ -110,7 +113,13 @@ export async function exerciseCountyScreens({
       () => document.querySelector('#assigned').textContent === 'No counties assigned',
     );
     assert.equal(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    if (exerciseBexarScreen) await exerciseBexarScreen(ownerPage, memberPage);
+    if (exerciseBexarScreen)
+      await exerciseBexarScreen(ownerPage, memberPage, async () => {
+        await memberPage.click('#logout');
+        await memberPage.waitForSelector('#login:not([hidden])');
+        assert.equal(await memberPage.$eval('#saved-panel', (e) => e.hidden), true);
+        await signInMember(memberPage);
+      });
     await memberPage.click('#logout');
     await memberPage.waitForSelector('#login:not([hidden])');
     await ownerPage.click('#signout');

@@ -6,6 +6,7 @@ import { AUSTIN_REGULATORY_REFERENCES, buildAustinRegulatoryReview } from '../en
 import { buildAustinRegulatoryDueDiligence } from '../entitlement/austinRegulatoryDueDiligence.js';
 import { reviewReportedValuation, VALUATION_REVIEW_NOTICE } from '../valuation/valuationReview.js';
 import { reviewReportedAcreage } from '../valuation/acreageReview.js';
+import { memberBoardParcelPath } from '../acquisition/session.js';
 
 function formatMoney(value) {
   if (value === null || value === undefined || value === '' || typeof value === 'boolean') return '—';
@@ -894,7 +895,11 @@ function actionButton(icon, label) {
   return button;
 }
 
-export function createBdpPropertyCard({ screeningLoader = fetchBdpParcelIntelligence, onHide = null } = {}) {
+export function createBdpPropertyCard({
+  screeningLoader = fetchBdpParcelIntelligence,
+  onHide = null,
+  pilotBoardEnabled = import.meta.env?.VITE_LDOS_PILOT_INVITATIONS === 'true',
+} = {}) {
   const root = document.createElement('aside');
   root.id = 'bdp-property-card';
   root.className = 'bdp-property-panel';
@@ -948,10 +953,21 @@ export function createBdpPropertyCard({ screeningLoader = fetchBdpParcelIntellig
     const body = document.createElement('div');
     body.className = 'bdp-property-body';
 
+    const boardPath = pilotBoardEnabled && memberBoardParcelPath(parcel);
+    if (boardPath) {
+      const account = document.createElement('a');
+      account.className = 'bdp-save-property';
+      account.textContent = 'Review in my signed-in board';
+      account.setAttribute('href', boardPath);
+      account.setAttribute('target', '_blank');
+      account.setAttribute('rel', 'noopener noreferrer');
+      account.setAttribute('aria-label', 'Review in my signed-in board (opens in a new tab)');
+      body.append(account);
+    }
     const shortlist = document.createElement('button');
     shortlist.type = 'button';
     shortlist.className = 'bdp-save-property';
-    shortlist.textContent = '＋ Save property to acquisition board';
+    shortlist.textContent = pilotBoardEnabled ? 'Add to map shortlist' : '＋ Save property to acquisition board';
     shortlist.title = 'Session-only shortlist — not saved to an account';
     shortlist.addEventListener('click', () => {
       // The workspace converts this public parcel to a minimal, temporary

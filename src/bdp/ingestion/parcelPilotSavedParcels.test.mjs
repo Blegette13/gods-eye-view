@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ACQUISITION_STAGES } from '../acquisition/session.js';
 import { createSavedParcelOperations } from '../../../server/providers/bdp-pilot-saved-parcels.js';
 import { startDisposableInvitationInbox } from '../../../server/standalone/pilot-invitation-inbox-dev.mjs';
 
@@ -7,6 +8,60 @@ const county = '48029';
 const parcel = { county, accountId: '109766' };
 const access = { grant: '3', release: '195cb5b2-7ca5-4d21-b13a-6564aaa79ae7' };
 const unexpected = () => assert.fail('Unexpected read or write');
+const boardRow = { accountId: '109766', stage: 'Screening', version: 'c491b4d0-d7b8-4682-8e01-1e4ec2da4fce' };
+
+test('a board page uses the chosen stage and a county-qualified cursor and returns only valid ordered references', async () => {
+  const read = (rows) =>
+    createSavedParcelOperations(async (handle, sql, args) => {
+      assert.equal(handle, 'session');
+      assert.match(sql, /personal_bexar_board/);
+      assert.deepEqual(args, ['list', 99, 'Screening', null]);
+      return { row: { outcome: 'ok', parcels: rows } };
+    }, unexpected).listBoard('session', { county, after: '99', stage: 'Screening' });
+  assert.deepEqual(await read([boardRow]), {
+    status: 200,
+    county,
+    stages: ACQUISITION_STAGES,
+    parcels: [boardRow],
+    next: null,
+  });
+  for (const rows of [
+    null,
+    [null],
+    [boardRow, boardRow],
+    [{ ...boardRow, accountId: '99' }],
+    [{ ...boardRow, stage: 'Negotiation' }],
+    [{ ...boardRow, version: '' }],
+  ]) {
+    assert.deepEqual(await read(rows), { status: 503 });
+  }
+});
+
+test('a stage change requires a saved parcel in Bexar, a supported stage, and the version the member saw', async () => {
+  const input = { county, ...boardRow };
+  const closed = createSavedParcelOperations(unexpected, unexpected);
+  for (const bad of [{ county: '48453' }, { accountId: '0099' }, { version: 'old' }, { stage: 'For sale' }])
+    assert.deepEqual(await closed.moveParcel('session', { ...input, ...bad }), { status: 400 });
+  for (const bad of [{ county: '48453' }, { after: '0' }, { stage: 'For sale' }])
+    assert.deepEqual(await closed.listBoard('session', { county, after: '', stage: '', ...bad }), {
+      status: 400,
+    });
+  for (const [outcome, status] of [
+    ['ok', 200],
+    ['conflict', 409],
+    ['denied', 403],
+    ['missing', 404],
+    ['unavailable', 503],
+    [null, 401],
+  ]) {
+    const ops = createSavedParcelOperations(async (_, sql, args) => {
+      assert.match(sql, /personal_bexar_board/);
+      assert.deepEqual(args, ['move', 109766, 'Screening', boardRow.version]);
+      return outcome && { row: { outcome } };
+    }, unexpected);
+    assert.deepEqual(await ops.moveParcel('session', input), { status });
+  }
+});
 
 test('saving a BCAD reference requires a fresh exact match and binds the write to the accepted release and grant', async () => {
   const calls = [];
@@ -104,7 +159,13 @@ test('each shortlist operation checks the authenticated account and current sour
 });
 
 test('only cookie-backed same-origin shortlist operations accept the member’s chosen parcel', async (t) => {
-  const workspace = { listSaved: () => ({ status: 200, county, accountIds: [], next: null }) };
+  const workspace = {
+    listSaved: () => ({ status: 200, county, accountIds: [], next: null }),
+    moveParcel: (_, body) => {
+      assert.deepEqual(body, { county, ...boardRow });
+      return { status: 200 };
+    },
+  };
   const app = await startDisposableInvitationInbox({
     inbox: {},
     workspace,
@@ -125,6 +186,10 @@ test('only cookie-backed same-origin shortlist operations accept the member’s 
       body: JSON.stringify(body),
     });
   const page = { county, after: '' };
+  const move = { county, ...boardRow };
+  assert.equal((await call('move-parcel', move)).status, 200);
+  assert.equal((await call('move-parcel', { ...move, subject: 'someone' })).status, 400);
+  assert.equal((await call('move-parcel', move, { Cookie: '' })).status, 401);
   assert.equal((await call('save-parcel', parcel)).status, 404);
   assert.equal((await call('list-saved', page, { Cookie: '' })).status, 401);
   assert.equal((await call('list-saved', page, { Origin: 'https://example.org' })).status, 403);

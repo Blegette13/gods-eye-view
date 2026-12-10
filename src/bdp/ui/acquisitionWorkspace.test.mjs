@@ -224,6 +224,14 @@ test('a pilot-enabled acquisition board opens its own invitation inbox and prese
     assert.equal(link.getAttribute('href'), '/pilot/invitations');
     assert.equal(link.getAttribute('target'), '_blank');
     assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+    assert.ok(find(env.body, node => node.getAttribute('href') === '/pilot/workspace#saved-panel').length);
+    const add = (id, providerData) => env.win.dispatchEvent(new CustomEvent('land:acquisition-add', {
+      detail: { parcel: { county: 'Bexar', countyFips: '48029', parcelId: id, providerData } },
+    }));
+    add('109766', { bcadPropertyId: '109766' });
+    add('12345', { accountNumber: '12345' });
+    assert.deepEqual(find(env.body, node => node.textContent === 'Review in my signed-in board')
+      .map(node => node.getAttribute('href')), ['/pilot/workspace#bexar-109766']);
   } finally {
     workspace?.destroy();
     env.restore();

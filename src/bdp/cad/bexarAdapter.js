@@ -103,6 +103,7 @@ export function normalizeBexarFeature(feature) {
 
   parcel.providerData = {
     objectId: finite(properties.OBJECTID),
+    bcadPropertyId: clean(properties.PropID),
     accountNumber: clean(properties.AcctNumb),
     taxUnits: clean(properties.TaxUnits),
     exemptions: clean(properties.Exempts),

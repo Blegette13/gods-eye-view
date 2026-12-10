@@ -11,10 +11,20 @@ const routes = new Map([
   ['/api/pilot/workspace/search', ['POST', 'search', ['county', 'by', 'term']]],
   ['/api/pilot/workspace/search-bexar', ['POST', 'searchBexar', ['county', 'by', 'term']]],
   ['/api/pilot/workspace/list-saved', ['POST', 'listSaved', ['county', 'after']]],
+  ['/api/pilot/workspace/list-board', ['POST', 'listBoard', ['county', 'after', 'stage']]],
+  ['/api/pilot/workspace/move-parcel', ['POST', 'moveParcel', ['county', 'accountId', 'stage', 'version']]],
   ['/api/pilot/workspace/save-parcel', ['POST', 'saveParcel', ['county', 'accountId']]],
   ['/api/pilot/workspace/remove-parcel', ['POST', 'removeParcel', ['county', 'accountId']]],
 ]);
-const parcelOperations = new Set(['search', 'searchBexar', 'listSaved', 'saveParcel', 'removeParcel']);
+const parcelOperations = new Set([
+  'search',
+  'searchBexar',
+  'listSaved',
+  'listBoard',
+  'moveParcel',
+  'saveParcel',
+  'removeParcel',
+]);
 
 export async function readPilotBody(req, fields, maxBytes = 256) {
   const length = req.headers['content-length'];

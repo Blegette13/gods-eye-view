@@ -148,7 +148,7 @@ export function createBexarChecks({ api, source, admin, pools }) {
   };
 }
 
-export async function exerciseBexarScreen(ownerPage, memberPage, exerciseSavedScreen) {
+export async function exerciseBexarScreen(ownerPage, memberPage, exerciseSavedScreen, signInAgain) {
   const button = (action) => 'button[aria-label="' + action + ' · Bexar County"]';
   await ownerPage.click(button('Assign'));
   await ownerPage.waitForSelector(button('Remove access'), { visible: true });
@@ -176,7 +176,7 @@ export async function exerciseBexarScreen(ownerPage, memberPage, exerciseSavedSc
     () => document.querySelector('#parcel-results li strong')?.textContent === 'Parcel 109766',
     { timeout: 40000 },
   );
-  if (exerciseSavedScreen) await exerciseSavedScreen(memberPage);
+  if (exerciseSavedScreen) await exerciseSavedScreen(memberPage, signInAgain);
   await memberPage.select('#parcel-source', 'sample');
   assert.equal(await memberPage.$$eval('#parcel-results li', (items) => items.length), 0);
   assert.equal(await memberPage.$eval('#parcel-credit', (e) => e.hidden), true);

@@ -53,6 +53,7 @@ async function load() {
       }
       el('assigned').replaceChildren(list);
     } else el('assigned').textContent = 'No counties assigned';
+    el('status').textContent = '';
     if (data.parcelSearchAvailable === true)
       parcelSearch.setCounties(
         data.counties,
@@ -62,7 +63,6 @@ async function load() {
     el('expires').textContent = date(data.expiresAt);
     el('expires').title = data.expiresAt;
     el('member').hidden = false;
-    el('status').textContent = '';
     expiryTimer = setTimeout(load, remaining);
     return true;
   } catch {

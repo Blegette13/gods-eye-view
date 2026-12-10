@@ -91,7 +91,8 @@ export async function enterWorkspace(token) {
       if (status === 200) {
         pending = null;
         dialog.close();
-        location.assign('/pilot/workspace');
+        if (location.pathname === '/pilot/workspace' && location.hash) location.reload();
+        else location.assign('/pilot/workspace');
         return;
       }
       if (status >= 500) throw new Error('Sign-in response unavailable');

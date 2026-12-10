@@ -16,6 +16,14 @@ function button(label, className, callback) {
   element.addEventListener('click', callback);
   return element;
 }
+function pilotLink(label, href, className) {
+  const link = make('a', className, label);
+  link.setAttribute('href', href);
+  link.setAttribute('target', '_blank');
+  link.setAttribute('rel', 'noopener noreferrer');
+  link.setAttribute('aria-label', label + ' (opens in a new tab)');
+  return link;
+}
 function formatCriteria(criteria) {
   if (!criteria) return ['No preferences set'];
   const labels = [];
@@ -42,12 +50,13 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   const acquisitions = createAcquisitionSession();
   let criteria = initialCriteria;
   let current = 'map';
+  const localBoardName = pilotInvitationsEnabled ? 'Map shortlist' : 'Acquisition board';
 
   const nav = make('nav', 'ldos-workspace-nav');
   nav.id = 'land-workspace-nav';
   nav.setAttribute('aria-label', 'Land development workspace');
   const mapButton = button('Map explorer', 'ldos-nav-button', () => open('map'));
-  const boardButton = button('Acquisition board · 0', 'ldos-nav-button', () => open('acquisitions'));
+  const boardButton = button(localBoardName, 'ldos-nav-button', () => open('acquisitions'));
   const browseButton = button('Browse freely', 'ldos-nav-button ldos-nav-minor', () => {
     criteria = null;
     onCriteriaChange?.(null);
@@ -60,12 +69,16 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
     onCriteriaChange?.(criteria);
     renderBoard();
   });
-  nav.append(mapButton, boardButton, refineButton, browseButton);
+  nav.append(mapButton);
+  if (pilotInvitationsEnabled) {
+    nav.append(pilotLink('Acquisition board', '/pilot/workspace#saved-panel', 'ldos-nav-button'));
+  }
+  nav.append(boardButton, refineButton, browseButton);
 
   const board = make('main', 'ldos-acquisition-screen');
   board.id = 'land-acquisition-board';
   board.hidden = true;
-  board.setAttribute('aria-label', 'Acquisition board');
+  board.setAttribute('aria-label', localBoardName);
   // Keep native select, button and keyboard controls working here while
   // stopping upstream map shortcuts attached at document/window bubble phase.
   board.addEventListener('keydown', (event) => event.stopPropagation());
@@ -74,17 +87,11 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   const headingBlock = make('div', '');
   headingBlock.append(
     make('p', 'ldos-board-eyebrow', 'ACQUISITIONS · TEXAS PILOT'),
-    make('h1', '', 'Acquisition board'),
+    make('h1', '', localBoardName),
     make('p', 'ldos-board-lede', 'Move shortlisted parcels through your acquisition process. Records remain preliminary until independently verified.'),
   );
   if (pilotInvitationsEnabled) {
-    const invitations = make('a', 'ldos-board-invitations', 'Pilot invitations');
-    invitations.setAttribute('href', '/pilot/invitations');
-    // The acquisition board and current map selection are kept in this tab.
-    invitations.setAttribute('target', '_blank');
-    invitations.setAttribute('rel', 'noopener noreferrer');
-    invitations.setAttribute('aria-label', 'Pilot invitations (opens in a new tab)');
-    headingBlock.append(invitations);
+    headingBlock.append(pilotLink('Pilot invitations', '/pilot/invitations', 'ldos-board-invitations'));
   }
   header.append(headingBlock, button('Back to map →', 'ldos-board-back', () => open('map')));
   const sessionNotice = make('p', 'ldos-board-session-notice',
@@ -112,7 +119,7 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
 
   function renderBoard() {
     const entries = acquisitions.all();
-    boardButton.textContent = `Acquisition board · ${entries.length}`;
+    boardButton.textContent = `${localBoardName} · ${entries.length}`;
     browseButton.hidden = criteria === null;
     criteriaBlock.replaceChildren();
     const top = make('div', 'ldos-board-criteria-top');
@@ -193,6 +200,8 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
         });
         stageLabel.append(select);
         const actions = make('div', 'ldos-board-card-actions');
+        if (pilotInvitationsEnabled && entry.memberBoardPath)
+          actions.append(pilotLink('Review in my signed-in board', entry.memberBoardPath, 'ldos-board-link'));
         actions.append(
           button('View on map', 'ldos-board-link', () => {
             open('map');

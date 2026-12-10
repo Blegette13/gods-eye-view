@@ -69,6 +69,13 @@ function safeText(input, max = 220) {
   return typeof input === 'string' ? input.slice(0, max).trim() : '';
 }
 
+export function memberBoardParcelPath(parcel) {
+  const id = parcel?.providerData?.bcadPropertyId;
+  if (parcel?.county !== 'Bexar' || parcel.countyFips !== '48029' || typeof id !== 'string' ||
+      id !== parcel.parcelId || !/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) return null;
+  return '/pilot/workspace#bexar-' + id;
+}
+
 export function acquisitionSnapshot(parcel) {
   if (!parcel || !COUNTIES.has(parcel.county)) return null;
   const parcelId = safeText(parcel.parcelId, 100);
@@ -78,11 +85,13 @@ export function acquisitionSnapshot(parcel) {
   // future server-side account model, but this object is NOT persisted.
   const key = `${parcel.county}:${parcelId}`;
   const acreage = parcel.property?.acres;
+  const memberBoardPath = memberBoardParcelPath(parcel);
   return Object.freeze({
     key,
     county: parcel.county,
     countyFips: countyFips || null,
     parcelId,
+    ...(memberBoardPath && { memberBoardPath }),
     address: safeText(parcel.property?.situsAddress) || `Parcel ${parcelId}`,
     ownerReported: safeText(parcel.owner?.name) || 'Not provided',
     acresReported: typeof acreage === 'number' && Number.isFinite(acreage) ? acreage : null,

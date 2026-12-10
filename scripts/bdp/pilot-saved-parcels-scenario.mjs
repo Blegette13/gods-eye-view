@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { ACQUISITION_STAGES } from '../../src/bdp/acquisition/session.js';
 
 const county = '48029',
   accountId = '109766';
@@ -14,6 +16,27 @@ export async function installSavedParcels(admin) {
       'utf8',
     ),
   );
+}
+
+export async function upgradeSavedParcels(admin, issuer, other) {
+  // Exercise the upgrade with references written by the previous shortlist schema.
+  await admin.query('INSERT INTO ' + table + ' (issuer,subject,property_id) VALUES ($1,$2,$3),($1,$2,99)', [
+    issuer,
+    other,
+    Number(accountId),
+  ]);
+  await admin.query(
+    readFileSync(
+      new URL('../../server/standalone/sql/landOsPilotAcquisitionBoardDisposable.sql', import.meta.url),
+      'utf8',
+    ),
+  );
+  const legacy = await admin.query('SELECT stage,stage_version FROM ' + table + ' WHERE subject=$1', [other]);
+  assert.deepEqual(
+    legacy.rows.map((row) => row.stage),
+    ['Identified', 'Identified'],
+  );
+  assert.equal(new Set(legacy.rows.map((row) => row.stage_version)).size, 2);
 }
 
 export function createSavedParcelChecks({
@@ -35,6 +58,9 @@ export function createSavedParcelChecks({
     return json;
   }
   const list = (after = '') => call('list-saved', { county, after }, 200);
+  const board = (stage = '', after = '') => call('list-board', { county, after, stage }, 200);
+  const move = (stage, version, status = 200, id = accountId) =>
+    call('move-parcel', { county, accountId: id, stage, version }, status);
   const save = () => call('save-parcel', parcel, 200);
   const remove = () => call('remove-parcel', parcel, 200);
   const setSource = (enabled) =>
@@ -43,6 +69,8 @@ export function createSavedParcelChecks({
     const before = source.calls;
     for (const [operation, body] of [
       ['list-saved', firstPage],
+      ['list-board', { ...firstPage, stage: '' }],
+      ['move-parcel', { ...parcel, stage: 'Screening', version: randomUUID() }],
       ['save-parcel', parcel],
       ['remove-parcel', parcel],
     ])
@@ -52,13 +80,9 @@ export function createSavedParcelChecks({
   return {
     denied,
     async assigned() {
-      // A second account has its own saved references in the same county.
-      await admin.query('INSERT INTO ' + table + ' VALUES ($1,$2,$3),($1,$2,99)', [
-        issuer,
-        other,
-        Number(accountId),
-      ]);
       assert.deepEqual(await list(), { county, accountIds: [], next: null });
+      assert.deepEqual((await board()).parcels, []);
+      await move('Screening', randomUUID(), 404, '99');
       await call('list-saved', { ...firstPage, subject: other }, 400);
       for (const body of [
         { ...parcel, county: '48113' },
@@ -67,15 +91,61 @@ export function createSavedParcelChecks({
         await call('save-parcel', body, 400);
       await assert.rejects(pools.workspace.query('SELECT * FROM ' + table), { code: '42501' });
       await assert.rejects(pools.workspace.query('DELETE FROM ' + table), { code: '42501' });
+      await assert.rejects(pools.workspace.query('UPDATE ' + table + " SET stage='Screening'"), {
+        code: '42501',
+      });
       await Promise.all([save(), save()]);
       assert.deepEqual(await list(), { county, accountIds: [accountId], next: null });
+      const initial = await board('Identified');
+      assert.deepEqual(initial.stages, ACQUISITION_STAGES);
+      assert.equal(initial.parcels.length, 1);
+      const [original] = initial.parcels;
+      assert.equal(original.accountId, accountId);
+      assert.equal(original.stage, 'Identified');
+      await move('Screening', original.version);
+      await move('Screening', original.version); // Retry after a lost confirmation.
+      await move('Acquired', original.version, 409);
+      await save(); // Duplicate saves preserve the current stage.
       await signInAgain();
       const saved = await list();
       assert.deepEqual(saved, { county, accountIds: [accountId], next: null });
+      assert.deepEqual((await board('Identified')).parcels, []);
+      const [screening] = (await board('Screening')).parcels;
+      assert.equal(screening.accountId, accountId);
+      assert.equal(screening.stage, 'Screening');
+      assert.notEqual(screening.version, original.version);
+      assert.equal(
+        (
+          await admin.query('SELECT stage FROM ' + table + ' WHERE subject=$1 AND property_id=$2', [
+            other,
+            Number(accountId),
+          ])
+        ).rows[0].stage,
+        'Identified',
+      );
+      const choices = ['Negotiation', 'Due Diligence'];
+      const competing = await Promise.all(
+        choices.map((stage) => request('move-parcel', { ...parcel, stage, version: screening.version })),
+      );
+      assert.deepEqual(competing.map((res) => res.status).sort(), [200, 409]);
+      assert.equal(
+        (await board()).parcels[0].stage,
+        choices[competing.findIndex((res) => res.status === 200)],
+      );
+      for (const stage of ACQUISITION_STAGES) {
+        const [current] = (await board()).parcels;
+        await move(stage, current.version);
+        assert.equal((await board(stage)).parcels[0].stage, stage);
+      }
       const beforeOpen = source.calls;
       const live = await call('search-bexar', { county, by: 'id', term: saved.accountIds[0] }, 200);
       assert.equal(source.calls, beforeOpen + 2); // The publisher metadata and parcel were both read again.
       assert.equal(live.records[0].siteAddress, '100 MILITARY PLAZA, SAN ANTONIO, TX 78205');
+      await remove();
+      await move('Negotiation', screening.version, 404);
+      await save();
+      await move('Negotiation', screening.version, 409);
+      assert.equal((await board()).parcels[0].stage, 'Identified');
       await remove();
       await remove();
       assert.deepEqual((await list()).accountIds, []);
@@ -100,6 +170,20 @@ export function createSavedParcelChecks({
         next: '20',
       });
       assert.deepEqual(await list(page.next), { county, accountIds: ['21', '22'], next: null });
+      await admin.query('UPDATE ' + table + " SET stage='Screening' WHERE subject=$1 AND property_id=1", [
+        member,
+      ]);
+      const byStage = await board('Identified');
+      assert.equal(byStage.next, '21');
+      assert.equal(byStage.parcels[0].accountId, '2');
+      assert.deepEqual(
+        (await board('Identified', byStage.next)).parcels.map((p) => p.accountId),
+        ['22'],
+      );
+      assert.deepEqual(
+        (await board('Screening')).parcels.map((p) => p.accountId),
+        ['1'],
+      );
       await admin.query('DELETE FROM ' + table + ' WHERE subject=$1', [member]);
 
       const hold = source.holdNext();
@@ -122,7 +206,7 @@ export function createSavedParcelChecks({
   };
 }
 
-export async function exerciseSavedScreen(page) {
+export async function exerciseSavedScreen(page, signInAgain) {
   const record = '#saved-parcels li';
   const saveButton = 'button[aria-label="Save parcel 109766 to shortlist"]';
   const remove = 'button[aria-label="Remove parcel 109766 from shortlist"]';
@@ -132,10 +216,34 @@ export async function exerciseSavedScreen(page) {
     () => document.querySelector('#saved-message').textContent === 'Parcel 109766 removed.',
   );
   assert.equal(await page.$eval(saveButton, (button) => button.disabled), false);
+  const handoff = new URL('/pilot/workspace#bexar-109766', page.url()).href;
+  await page.goto('about:blank');
+  await page.goto(handoff);
+  await page.waitForSelector(saveButton, { visible: true });
+  assert.equal(
+    await page.$eval('#parcel-results li p', (e) => e.textContent),
+    '100 MILITARY PLAZA, SAN ANTONIO, TX 78205',
+  );
+  await page.waitForFunction(
+    () => document.querySelector('#saved-message').textContent === 'No saved parcels yet.',
+  );
   await page.click(saveButton);
   await page.waitForSelector(record, { visible: true, timeout: 40000 });
-  await page.reload();
+  const stage = '#parcel-stage-109766';
+  assert.equal(await page.$eval(stage, (e) => e.value), 'Identified');
+  await page.select(stage, 'Screening');
+  await page.waitForFunction(
+    () => document.querySelector('#saved-message').textContent === 'Parcel 109766 moved to Screening.',
+  );
+  await page.select('#saved-stage-filter', 'Due Diligence');
+  await page.waitForFunction(
+    () => document.querySelector('#saved-message').textContent === 'No saved parcels in Due Diligence.',
+  );
+  await page.select('#saved-stage-filter', 'Screening');
   await page.waitForSelector(record, { visible: true });
+  await signInAgain();
+  await page.waitForSelector(record, { visible: true });
+  assert.equal(await page.$eval(stage, (e) => e.value), 'Screening');
   assert.equal(await page.$eval('#parcel-results', (e) => e.children.length), 0);
   await page.focus('button[aria-label="Open latest record for parcel 109766"]');
   await page.keyboard.press('Enter');

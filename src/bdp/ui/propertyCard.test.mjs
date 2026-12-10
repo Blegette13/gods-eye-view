@@ -30,6 +30,28 @@ function response(candidate) {
     score: { readiness: 'insufficient-evidence', coveragePercent: 0, confidenceAdjustedCoveragePercent: 0 }, redFlags: [], redFlagSummary: { critical: 0, high: 0, medium: 0 }, sourceCoveragePercent: 0 };
 }
 
+test('pilot-enabled Bexar property cards hand off only the published property ID for member review', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: (tag) => new Element(tag), body: new Element('body') };
+  let card;
+  try {
+    const candidate = { ...parcel, county: 'Bexar', countyFips: '48029', parcelId: '109766',
+      providerData: { bcadPropertyId: '109766' } };
+    card = createBdpPropertyCard({ pilotBoardEnabled: true, screeningLoader: async () => response(candidate) });
+    card.show(candidate);
+    await tick();
+    const link = card.root.children[1].children.find((e) => e.textContent === 'Review in my signed-in board');
+    assert.equal(link.getAttribute('href'), '/pilot/workspace#bexar-109766');
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+    card.show({ ...candidate, providerData: { accountNumber: '109766' } });
+    await tick();
+    assert.ok(!card.root.children[1].children.some((e) => e.textContent === 'Review in my signed-in board'));
+  } finally {
+    card?.destroy();
+    globalThis.document = previous;
+  }
+});
+
 test('parcel evidence uses five accessible groups while overview warnings stay outside disclosures', async () => {
   const originalDocument = globalThis.document;
   globalThis.document = { createElement: (tag) => new Element(tag), body: new Element('body') };

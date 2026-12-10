@@ -191,7 +191,14 @@ export function connectParcelSearch(request, refreshAccess) {
         el('parcel-panel').hidden = false;
         selectionChanged();
       }
-      if (enableBexar && enableSaved && assignments.some((c) => c.fips === '48029')) saved.show();
+      const hasBexar = enableBexar && assignments.some((c) => c.fips === '48029');
+      if (hasBexar && enableSaved) saved.show();
+      const fromMap = /^#bexar-([1-9]\d{0,9})$/.exec(location.hash);
+      if (fromMap && Number(fromMap[1]) <= 2147483647) {
+        history.replaceState(null, '', location.pathname);
+        if (hasBexar) openSavedParcel(fromMap[1]);
+        else el('status').textContent = 'Bexar parcel lookup is unavailable for this account.';
+      }
     },
   };
 }

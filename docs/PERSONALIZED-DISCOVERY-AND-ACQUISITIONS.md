@@ -1,6 +1,6 @@
 # Phase 2: Personalized Land Discovery and Acquisition Workspace
 
-Status: **interactive client-side prototype implemented on `bdp-development`; not an authenticated, persistent CRM.**
+The map preview stores its shortlist in the open tab. On a pilot-enabled map, **Acquisition board** opens the member's private Bexar board, where saved parcel IDs and their six acquisition stages survive sign-out. **Map shortlist** opens the temporary map workflow described below. [Signed-in acquisition board](STEP-40C-62D-C14B2C3M-PILOT-SAVED-PARCELS.md)
 
 ## Customer journey
 

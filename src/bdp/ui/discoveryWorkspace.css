@@ -97,7 +97,7 @@
   gap: 12px;
 }
 .ldos-welcome-actions button,
-.ldos-workspace-nav button,
+.ldos-workspace-nav .ldos-nav-button,
 .ldos-board-header button,
 .ldos-board-criteria button,
 .ldos-board-card-actions button {
@@ -145,7 +145,7 @@
   box-shadow: 0 5px 20px rgba(14,31,46,.16);
   font-family: Inter, system-ui, sans-serif;
 }
-.ldos-workspace-nav button {
+.ldos-workspace-nav .ldos-nav-button {
   min-height: 34px;
   padding: 7px 12px;
   color: #476278;
@@ -158,8 +158,9 @@
   background: #e5f0f7;
   color: #205e88;
 }
-.ldos-workspace-nav button:hover { background: #edf4f8; }
-.ldos-workspace-nav button:focus-visible,
+.ldos-workspace-nav a.ldos-nav-button { box-sizing: border-box; display: inline-flex; align-items: center; text-decoration: none; }
+.ldos-workspace-nav .ldos-nav-button:hover { background: #edf4f8; }
+.ldos-workspace-nav .ldos-nav-button:focus-visible,
 .ldos-acquisition-screen button:focus-visible,
 .ldos-acquisition-screen select:focus-visible {
   outline: 2px solid #236a98;
@@ -295,7 +296,7 @@ body[data-land-view='acquisitions'] #cesium-credits { visibility: hidden; }
   #land-discovery-gate .ldos-welcome-card { padding: 23px; }
   .ldos-criteria-grid { grid-template-columns: 1fr; gap: 15px; }
   .ldos-workspace-nav { left: 8px; right: 8px; top: 8px; justify-content: center; }
-  .ldos-workspace-nav button { font-size: 11px; padding-inline: 9px; }
+  .ldos-workspace-nav .ldos-nav-button { font-size: 11px; padding-inline: 9px; }
   .ldos-acquisition-screen { padding: 115px 14px 30px; }
   .ldos-board-header { flex-wrap: wrap; }
 }
@@ -317,6 +318,10 @@ body[data-bdp-product='land-development-os'] #bdp-property-card .bdp-save-proper
 }
 body[data-bdp-product='land-development-os'] #bdp-property-card .bdp-save-property:hover {
   background: #174d73;
+}
+body[data-bdp-product='land-development-os'] #bdp-property-card a.bdp-save-property {
+  box-sizing: border-box;
+  text-decoration: none;
 }
 body[data-bdp-product='land-development-os'] #bdp-property-card .bdp-save-property:focus-visible {
   outline: 2px solid #1a537e;
@@ -950,6 +955,13 @@ body[data-bdp-product='land-development-os']:has(#land-search-status:not(:empty)
     right: 20px;
     left: auto;
   }
+  /* Keep the signed-in board beside the centered 440px search. Secondary
+   * controls can wrap inside the space available to the right of it. */
+  body[data-bdp-product='land-development-os'] .ldos-workspace-nav:has(a.ldos-nav-button) {
+    box-sizing: border-box;
+    max-width: calc(50vw - 252px);
+    justify-content: flex-end;
+  }
   body[data-bdp-product='land-development-os'] #top-center-actions,
   body[data-bdp-product='land-development-os']:has(#land-search-status:not(:empty))
     #top-center-actions {
@@ -965,6 +977,12 @@ body[data-bdp-product='land-development-os']:has(#land-search-status:not(:empty)
     top: 86px;
     right: 20px;
     bottom: auto;
+  }
+}
+
+@media (min-width: 1420px) and (max-width: 1679px) {
+  body[data-bdp-product='land-development-os']:has(.ldos-workspace-nav a.ldos-nav-button) #land-camera-altimeter {
+    top: 122px;
   }
 }
 

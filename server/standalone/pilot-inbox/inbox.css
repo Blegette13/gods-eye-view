@@ -179,6 +179,10 @@ li small {
 #saved-parcels .controls {
   margin-top: 0.6rem;
 }
+#saved-parcels label {
+  max-width: 18rem;
+  margin-top: 0.7rem;
+}
 li a {
   display: inline-block;
   margin-top: 0.8rem;
