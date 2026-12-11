@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { usesTexasMap, validTexasView, texasOverviewPose, TEXAS_MAX_ZOOM_METERS } from './bdp/map/cameraAltitude.js';
 import { BLOOM_INTENSITY_DEFAULT, BLOOM_SCALE_VERSION } from './bloom.js';
 import {
   migrateDetectionState,
@@ -248,12 +249,14 @@ export class ShareLinkManager {
    */
   async applyState(state, { applyCamera = true, navigationToken = null } = {}) {
     if (this._destroyed || !state) return { succeeded: false, reason: 'unavailable' };
+    const pose = usesTexasMap(this.viewer) && (!validTexasView(state.lat, state.lon) || state.alt > TEXAS_MAX_ZOOM_METERS)
+      ? texasOverviewPose(this.viewer) : state;
     const view = {
-      destination: Cesium.Cartesian3.fromDegrees(state.lon, state.lat, state.alt),
+      destination: Cesium.Cartesian3.fromDegrees(pose.lon, pose.lat, pose.alt),
       orientation: {
-        heading: Cesium.Math.toRadians(state.heading),
-        pitch: Cesium.Math.toRadians(state.pitch),
-        roll: Cesium.Math.toRadians(state.roll),
+        heading: Cesium.Math.toRadians(pose.heading),
+        pitch: Cesium.Math.toRadians(pose.pitch),
+        roll: Cesium.Math.toRadians(pose.roll),
       },
     };
     let cameraPromise = Promise.resolve({ status: applyCamera ? 'superseded' : 'skipped' });

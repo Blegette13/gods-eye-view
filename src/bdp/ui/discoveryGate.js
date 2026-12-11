@@ -196,6 +196,7 @@ export function showLandDiscoveryGate({ initialCriteria = null } = {}) {
         complete(criteria);
       } catch (cause) {
         error.textContent = cause.message;
+        if (!county.value) county.focus();
       }
     });
     county.focus();

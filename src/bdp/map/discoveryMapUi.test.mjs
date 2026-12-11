@@ -124,10 +124,11 @@ function fixture({ preview = null, named = null } = {}) {
     filterAndSortMappedParcels,
     MAX_FREE_BROWSE_ROWS: 1000,
     cameraHeightMeters: (view) => view.camera.positionCartographic.height,
+    frameGuidedRadius: () => { flights += 1; },
     frameFreeBrowse: (view) => { view.freeBrowseFramed = true; },
     freeBrowseLookPoint: () => ({ latitude: 30.27, longitude: -97.74 }),
     mountCameraAltimeter: () => ({ destroy() {} }),
-    HIGH_ALTITUDE_DISCOVERY_COUNTIES: ['Travis'],
+    HIGH_ALTITUDE_DISCOVERY_COUNTIES: ['Travis', 'Williamson'], COUNTY_SCAN_LIMIT: 320,
     fetchHighAltitudeDiscovery: async (options) => (typeof preview === 'function' ? preview(options) : preview) || { state: 'unsupported', results: [] },
     fetchGeographicLabels: async () => named || { cityLabels: [], highwayLabels: [], errors: [] },
   });
@@ -205,13 +206,13 @@ test('guided search replaces layers, tracks loaded match count and clears stale 
   }
 });
 
-test('browse-without-profile retains old map layer UI and does not claim candidates', async () => {
+test('browse-without-profile starts with the layer panel closed and no candidates', async () => {
   const env = fixture();
   const map = env.create({ viewer: env.viewer });
   try {
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(env.body.dataset.landProfile, 'browse');
-    assert.equal(env.body.dataset.landLayers, 'open');
+    assert.equal(env.body.dataset.landLayers, 'closed');
     assert.equal(env.viewer.freeBrowseFramed, true, 'free browsing triggers district-scale framing');
     const finder = find(env.body, (node) => node.id === 'land-discovery-finder')[0];
     const legend = find(env.body, (node) => node.id === 'land-discovery-map-legend')[0];
@@ -237,7 +238,7 @@ test('countywide source preview produces persistent clickable list before neighb
   };
   const env = fixture({
     preview: {
-      state: 'sample', results: [preliminary], returned: 81, complete: false,
+      state: 'sample', results: [preliminary], sampled: 80, returned: 81, complete: false,
       message: '1 provisional match in bounded countywide sample; not exhaustive.',
     },
     named: {
@@ -254,7 +255,7 @@ test('countywide source preview produces persistent clickable list before neighb
     await new Promise((resolve) => setImmediate(resolve));
     const count = find(env.body, (node) => node.id === 'ldos-discovery-match-count')[0];
     const results = find(env.body, (node) => node.id === 'ldos-discovery-results')[0];
-    assert.match(count.textContent, /1 source-sample match/);
+    assert.match(count.textContent, /1 preliminary match/);
     const cards = find(results, (node) => node.className === 'ldos-discovery-result');
     assert.equal(cards.length, 1);
     assert.match(cards[0].textContent, /000302959/);
@@ -310,7 +311,7 @@ test('load-more respects bounded source pages and deduplicates candidates withou
     assert.deepEqual(seenOffsets, [0, 80]);
     assert.equal(more.hidden, true);
     const count = find(env.body, (node) => node.id === 'ldos-discovery-match-count')[0];
-    assert.match(count.textContent, /2 source-sample matches/);
+    assert.match(count.textContent, /2 preliminary matches/);
   } finally {
     map.destroy();
   }
@@ -394,7 +395,7 @@ test('2.4km free browsing auto-resolves county and lists every rendered GIS parc
     env.moved();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(finder.hidden, true, 'unselected ambient parcels hide above 2.4km');
-    assert.equal(env.body.dataset.landLayers, 'open');
+    assert.equal(env.body.dataset.landLayers, 'closed');
   } finally {
     map.destroy();
   }
@@ -449,6 +450,59 @@ test('Free Explorer neighborhood filters change only visible source list, not ma
     const lines=find(list,(node)=>node.className==='ldos-discovery-result');
     assert.match(lines[0].textContent,/Maple Avenue/);
     assert.match(lines[2].textContent,/Cedar Lane/,'unknown source acreage always last');
+  } finally {
+    map.destroy();
+  }
+});
+
+
+test('a slow previous county response cannot repopulate an edited search', async () => {
+  let finishOld;
+  const env = fixture({ preview: ({ criteria }) => criteria.county === 'Travis'
+    ? new Promise(resolve => { finishOld = resolve; })
+    : { state: 'sample', sampled: 0, results: [], moreAvailable: false } });
+  const map = env.create({ viewer: env.viewer,
+    initialCriteria: normalizeLandCriteria({ county: 'Travis', acresMin: 1 }) });
+  try {
+    assert.equal(typeof finishOld, 'function');
+    await map.setCriteria(normalizeLandCriteria({ county: 'Williamson', acresMin: 1 }));
+    finishOld({ state: 'sample', sampled: 1, results: [{
+      county: 'Travis', parcelId: '407', point: { lat: 30.24, lon: -97.75 },
+    }] });
+    await new Promise(resolve => setImmediate(resolve));
+    const list = find(env.body, node => node.id === 'ldos-discovery-results')[0];
+    assert.equal(find(list, node => node.className === 'ldos-discovery-result').length, 0);
+    assert.equal(env.markers.filter(marker => marker.id.startsWith('ldos-candidate:')).length, 0);
+  } finally {
+    map.destroy();
+  }
+});
+
+test('exact and owner lookups retain distinct overview pins without changing the guided count', async () => {
+  const parcel = parcelId => ({ county: 'Travis', parcelId, label: 'Parcel ' + parcelId,
+    acresReported: 3, point: { lon: -97.75, lat: 30.24 }, evidence: [] });
+  const env = fixture({ preview: { state: 'sample', sampled: 1, results: [parcel('101')] } });
+  const map = env.create({ viewer: env.viewer });
+  const fire = (name, detail) => env.window.dispatchEvent(new env.Event(name, { detail }));
+  const markerIds = () => env.markers.map(marker => marker.id).filter(id => id.startsWith('ldos-candidate:'));
+  const finish = (kind, query, county, markers) => fire('bdp:land-search-result', { kind, query, county, ok: true, markers });
+  try {
+    await map.setCriteria(normalizeLandCriteria({ county: 'Travis', acresMin: 1 }));
+    const count = find(env.body, node => node.id === 'ldos-discovery-match-count')[0];
+    assert.match(count.textContent, /1 preliminary match/);
+    fire('bdp:land-search', { kind: 'owner', value: 'Town', county: 'Travis' });
+    finish('owner', 'Town', 'Travis', [parcel('101'), parcel('102')]);
+    assert.deepEqual(markerIds(), ['ldos-candidate:Travis:101', 'ldos-candidate:Travis:102']);
+    assert.match(count.textContent, /1 preliminary match/);
+    fire('bdp:land-search', { kind: 'parcel', value: '103', county: 'Travis' });
+    finish('parcel', '103', 'Williamson', [parcel('stale')]);
+    assert.deepEqual(markerIds(), ['ldos-candidate:Travis:101']);
+    finish('parcel', '103', 'Travis', [parcel('103')]);
+    assert.deepEqual(markerIds(), ['ldos-candidate:Travis:101', 'ldos-candidate:Travis:103']);
+    assert.match(count.textContent, /1 preliminary match/);
+    fire('bdp:land-search', { kind: 'parcel', value: '999', county: 'Travis' });
+    fire('bdp:land-search-result', { kind: 'parcel', query: '999', county: 'Travis', ok: false });
+    assert.deepEqual(markerIds(), ['ldos-candidate:Travis:101']);
   } finally {
     map.destroy();
   }

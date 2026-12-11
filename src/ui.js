@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { usesTexasMap, texasOverviewPose } from './bdp/map/cameraAltitude.js';
 import { retroShader } from './styles/retro.js';
 import { animeShader } from './styles/anime.js';
 import { noirShader } from './styles/noir.js';
@@ -9910,6 +9911,9 @@ export class StyleManager {
     this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     this._beginWorldJumpTransition();
 
+    const overview = usesTexasMap(this.viewer) ? texasOverviewPose(this.viewer) : null;
+    const targetHeight = overview?.alt ?? GLOBE_VIEW.heightM;
+    const label = overview ? 'View Texas' : 'Reset to full globe view';
     let resolveReset;
     const resetPromise = new Promise((resolve) => { resolveReset = resolve; });
     this._globeResetPromise = resetPromise;
@@ -9923,26 +9927,27 @@ export class StyleManager {
       const carto = this.viewer.camera.positionCartographic;
       const result = {
         ok: !cancelled,
-        action: 'zoom_to_globe',
+        action: overview ? 'view_texas' : 'zoom_to_globe',
         cancelled,
-        heightKm: Math.round(GLOBE_VIEW.heightM / 1000),
+        heightKm: Math.round(targetHeight / 1000),
         centeredOn: {
           latitude: Number(Cesium.Math.toDegrees(carto.latitude).toFixed(2)),
           longitude: Number(Cesium.Math.toDegrees(carto.longitude).toFixed(2)),
         },
       };
-      this._resetGlobeBtn?.setAttribute('aria-label', 'Reset to full globe view');
+      this._resetGlobeBtn?.setAttribute('aria-label', label);
       this._cockpitResetGlobeBtn?.setAttribute('aria-label', 'Reset cockpit to full globe view');
       this._globeResetPromise = null;
       resolveReset(result);
     };
     timer = window.setTimeout(() => {
       const height = this.viewer.camera.positionCartographic?.height;
-      finish(!Number.isFinite(height) || Math.abs(height - GLOBE_VIEW.heightM) > 1000);
+      finish(!Number.isFinite(height) || Math.abs(height - targetHeight) > 1000);
     }, 4200);
-    this._resetGlobeBtn?.setAttribute('aria-label', 'Resetting to full globe view');
+    this._resetGlobeBtn?.setAttribute('aria-label', overview ? 'Returning to Texas' : 'Resetting to full globe view');
     this._cockpitResetGlobeBtn?.setAttribute('aria-label', 'Resetting cockpit to full globe view');
     const target = flyToGlobeView(this.viewer, {
+      overview,
       onComplete: () => finish(false),
       onCancel: () => finish(true),
     });

@@ -9,14 +9,14 @@ function clean(value) {
  * Ordinary place/address/coordinate searches return null and remain owned by
  * God's Eye View's native location search.
  */
-export function parseBdpLandSearch(value) {
+export function parseBdpLandSearch(value, selectedCounty = null) {
   const query = clean(value);
   if (!query) return null;
 
   const match = query.match(LAND_SEARCH_PATTERN);
   if (!match) return null;
 
-  const county = match[1] ? match[1][0].toUpperCase() + match[1].slice(1).toLowerCase() : null;
+  const county = match[1] ? match[1][0].toUpperCase() + match[1].slice(1).toLowerCase() : selectedCounty;
   const command = match[2].toLowerCase();
   const term = clean(match[3]);
   if (!term) return null;

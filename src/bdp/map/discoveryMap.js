@@ -5,9 +5,9 @@ import {
   countyBoundaryLines,
 } from './discoveryGeography.js';
 import { summarizeDiscoveryCandidates } from './discoveryFeedback.js';
-import { fetchHighAltitudeDiscovery, HIGH_ALTITUDE_DISCOVERY_COUNTIES } from './highAltitudeDiscovery.js';
+import { fetchHighAltitudeDiscovery, HIGH_ALTITUDE_DISCOVERY_COUNTIES, COUNTY_SCAN_LIMIT } from './highAltitudeDiscovery.js';
 import { fetchGeographicLabels } from './geographicLabels.js';
-import { frameFreeBrowse, freeBrowseLookPoint, mountCameraAltimeter, cameraHeightMeters } from './cameraAltitude.js';
+import { frameGuidedRadius, frameFreeBrowse, freeBrowseLookPoint, mountCameraAltimeter, cameraHeightMeters } from './cameraAltitude.js';
 import {
   freeBrowseCountyUrl, countyFromFreeBrowseResponse, shouldDiscoverFreeParcels,
   freeBrowseVisibleParcels, MAX_FREE_BROWSE_ROWS,
@@ -29,7 +29,7 @@ const icon = (className, text) => {
  * No synthetic geometry. Provider errors produce a visible "unavailable"
  * notice. County parcel layer source logic is completely separate.
  */
-export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
+export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNavigation } = {}) {
   if (!viewer?.dataSources || !viewer.scene) {
     throw new Error('Cesium viewer required for county discovery boundary');
   }
@@ -40,21 +40,22 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
   let destroyed = false;
   let censusCenter = null;
   let candidateMarkers = [];
+  let lookupResults = [];
+  let pendingLookup = null;
   const viewportByCounty = new Map();
   let neighborsVisible = false;
   let boundaryAvailable = false;
+  let openedDuringSearch = false;
   let sourcePreview = null;
   let sourceScan = null;
   let labelsScan = null;
   let navLabels = [];
   let navLabelsEnabled = true;
-  const MAX_RESULT_CARDS = 40;
   let freeRows = null;
   let freeCoverage = null;
   let freeCounty = null;
   let freeRequest = null;
   let freeSequence = 0;
-  let freeMapLayersOpen = false;
   let freeSnapshotPinned = false;
   const click = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
   click.setInputAction((movement) => {
@@ -64,8 +65,6 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
     const key = id.slice('ldos-candidate:'.length);
     const candidate = candidateMarkers.find((item) => item.county + ':' + item.parcelId === key);
     if (!candidate) return;
-    const input = document.getElementById('location-search');
-    if (input) input.value = `${candidate.county} parcel: ${candidate.parcelId}`;
     openProperty(candidate);
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -128,19 +127,39 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
   layersButton.setAttribute('aria-controls', 'data-panel');
   enableParcels.addEventListener('click', () => {
     if (!current?.county) return;
+    if (sourcePreview?.state === 'error') {
+      if (current.radiusMiles && !censusCenter) void setCriteria(current);
+      else void loadSourcePreview();
+      return;
+    }
     enableParcels.disabled = true;
     enableParcels.textContent = 'Enabling…';
     window.dispatchEvent(new CustomEvent('land:discovery-enable-county', {
       detail: { county: current.county },
     }));
   });
-  layersButton.addEventListener('click', () => {
-    const open = document.body.dataset.landLayers !== 'open';
+  const browseLayersButton = document.createElement('button');
+  browseLayersButton.type = 'button';
+  browseLayersButton.className = 'ldos-nav-button ldos-nav-minor';
+  browseLayersButton.setAttribute('aria-controls', 'data-panel');
+  browseLayersButton.textContent = 'Map layers';
+  browseLayersButton.id = 'land-browse-layers';
+  browseLayersButton.hidden = true;
+  document.getElementById('land-workspace-nav')?.append(browseLayersButton);
+  function setLayersOpen(open) {
     document.body.dataset.landLayers = open ? 'open' : 'closed';
-    if (!current) freeMapLayersOpen = open;
-    layersButton.setAttribute('aria-expanded', String(open));
-    layersButton.textContent = open ? 'Hide map layers' : 'Map layers';
-  });
+    for (const control of [layersButton, browseLayersButton]) {
+      control.setAttribute('aria-expanded', String(open));
+      control.textContent = open ? 'Hide map layers' : 'Map layers';
+    }
+    if (open) {
+      const panel = document.getElementById('data-panel');
+      if (panel?.classList.contains('collapsed')) panel.querySelector('.panel-collapse-btn')?.click();
+    }
+  }
+  const toggleLayers = () => setLayersOpen(document.body.dataset.landLayers !== 'open');
+  layersButton.addEventListener('click', toggleLayers);
+  browseLayersButton.addEventListener('click', toggleLayers);
   finderActions.append(enableParcels, layersButton);
   const labelButton = document.createElement('button');
   labelButton.type = 'button';
@@ -211,41 +230,45 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
   moreButton.className = 'ldos-discovery-more';
   moreButton.textContent = 'Load more county source records';
   moreButton.hidden = true;
-  moreButton.addEventListener('click', async () => {
-    const snapshot = sourcePreview;
-    if (!current || snapshot?.state !== 'sample' || !snapshot.moreAvailable
-        || snapshot.sampled >= 320) return;
+  moreButton.addEventListener('click', () => loadSourcePreview(true));
+
+  async function loadSourcePreview(append = false) {
+    const prior = append ? sourcePreview : null;
+    if (!current || (append && (moreButton.disabled || !prior?.moreAvailable))) return;
     const token = sequence;
     sourceScan?.abort();
     sourceScan = new AbortController();
-    const signal = sourceScan.signal;
+    const { signal } = sourceScan;
+    let sampled = prior?.sampled || 0;
+    const found = new Map((prior?.results || []).map(item => [item.parcelId, item]));
+    if (!append) sourcePreview = { state: 'loading', results: [] };
     moreButton.disabled = true;
-    moreButton.textContent = 'Loading more source records…';
+    moreButton.textContent = 'Loading source records…';
+    updateFinder();
     try {
-      const page = await fetchHighAltitudeDiscovery({
-        criteria: current, center: censusCenter,
-        offset: snapshot.sampled, signal,
-      });
-      if (signal.aborted || token !== sequence || destroyed) return;
-      const seen = new Map();
-      for (const record of [...snapshot.results, ...page.results]) {
-        seen.set(record.county + ':' + record.parcelId, record);
-      }
-      const combined = [...seen.values()];
-      const loaded = snapshot.sampled + page.sampled;
-      sourcePreview = {
-        ...page,
-        results: combined,
-        sampled: loaded,
-        moreAvailable: page.moreAvailable && loaded < 320,
-        message: combined.length + ' provisional candidates among ' + loaded +
-          ' sampled Travis GIS records. This is NOT a complete county/radius search.',
-      };
+      let page;
+      do {
+        page = await fetchHighAltitudeDiscovery({ criteria: current, center: censusCenter, offset: sampled, signal });
+        if (signal.aborted || token !== sequence || destroyed) return;
+        if (page.state !== 'sample') {
+          sourcePreview = page;
+          updateFinder();
+          return;
+        }
+        for (const record of page.results) found.set(record.parcelId, record);
+        sampled += page.sampled;
+      } while (!found.size && page.sampled > 0 && page.moreAvailable && sampled < COUNTY_SCAN_LIMIT);
+      sourcePreview = { ...page, results: [...found.values()], sampled,
+        moreAvailable: page.moreAvailable && sampled < COUNTY_SCAN_LIMIT };
       renderCandidateMarkers();
     } catch (error) {
       if (signal.aborted || token !== sequence || destroyed) return;
-      matchDetails.textContent = 'Additional source page unavailable: ' + (error?.message || 'Source failure') +
-        '. Previously fetched candidates remain visible.';
+      if (prior) {
+        matchDetails.textContent = 'Additional county records are unavailable. The previous results are still shown.';
+      } else {
+        sourcePreview = { state: 'error', results: [], message: current.county + ' County parcel search could not finish. ' + error.message };
+        renderCandidateMarkers();
+      }
     } finally {
       if (!signal.aborted && token === sequence && !destroyed) {
         moreButton.disabled = false;
@@ -253,11 +276,34 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
         moreButton.hidden = !sourcePreview?.moreAvailable;
       }
     }
-  });
+  }
   finder.append(finderKicker, finderTitle, matchCount, matchDetails, finderHelp,
     freeNotes, finderActions, labelsStatus, resultsHeading, freeFilters, results, moreButton);
   sidebar.append(finder, legend);
   document.body.append(sidebar);
+
+  // A typed parcel or owner lookup has its own pins. It never contributes
+  // to the guided acreage/ZIP counts, and stays visible as the user zooms out.
+  function onLookupStarted(event) {
+    const command = event.detail;
+    if (!['parcel', 'owner'].includes(command?.kind)) return;
+    pendingLookup = { kind: command.kind, value: command.value, county: command.county || 'Bexar' };
+    openedDuringSearch = true;
+    if (lookupResults.length) {
+      lookupResults = [];
+      renderCandidateMarkers();
+    }
+  }
+  function onLookupFinished(event) {
+    const result = event.detail;
+    if (!pendingLookup || result?.kind !== pendingLookup.kind || result.query !== pendingLookup.value) return;
+    if (result.county !== pendingLookup.county) return;
+    if (result.ok) lookupResults = result.markers || [];
+    pendingLookup = null;
+    renderCandidateMarkers();
+  }
+  window.addEventListener('bdp:land-search', onLookupStarted);
+  window.addEventListener('bdp:land-search-result', onLookupFinished);
 
   function openProperty(candidate) {
     const input = document.getElementById('location-search');
@@ -318,13 +364,15 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
         ? freeCoverage?.count === null
           ? 'Map coverage is not yet established for these source records.'
           : 'No sourced parcels match these LIST filters. This is not an availability or zoning determination.'
-        : sourcePreview?.state === 'loading'
-          ? 'Searching the county source…'
-          : 'No preview results available. Try another acreage range, or browse the map.';
+        : sourcePreview?.state === 'sample'
+          ? current.county === 'Dallas' && (current.acresMin != null || current.acresMax != null)
+            ? 'No records in this sample supplied acreage in the requested range. Remove the acreage limits to see mapped parcels.'
+            : 'No matching parcels in the records checked. Try a wider area or acreage range.'
+          : sourcePreview?.state === 'error' ? 'Retry the county search to see results.' : 'Waiting for county parcel records…';
       results.append(empty);
       return;
     }
-    for (const candidate of records.slice(0, current ? MAX_RESULT_CARDS : MAX_FREE_BROWSE_ROWS)) {
+    for (const candidate of (current ? records : records.slice(0, MAX_FREE_BROWSE_ROWS))) {
       const row = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
@@ -337,7 +385,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
         (typeof acres === 'number' && acres > 0 ? ' · ' + acres + ' reported ac' : ' · acreage UNKNOWN');
       const note = document.createElement('small');
       note.textContent = current
-        ? 'Preliminary source match · View intelligence →'
+        ? (candidate.recordCurrency === 'stale' ? 'Historical county record' : 'County parcel record') + ' · View intelligence →'
         : 'Mapped source parcel · View intelligence →';
       button.append(name, meta, note);
       button.addEventListener('click', () => openProperty(candidate));
@@ -349,9 +397,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
   function updateFinder() {
     const active = Boolean(current?.county);
     document.body.dataset.landProfile = active ? 'active' : 'browse';
-    if (active && !document.body.dataset.landLayers) {
-      document.body.dataset.landLayers = 'closed';
-    }
+    browseLayersButton.hidden = true;
     finder.hidden = !active;
     legend.hidden = !active;
     moreButton.hidden = !active || sourcePreview?.state !== 'sample' || !sourcePreview.moreAvailable;
@@ -363,9 +409,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       document.body.dataset.landBrowseResults = hasSnapshot ? 'open' : 'closed';
       finder.hidden = !hasSnapshot;
       legend.hidden = true;
-      document.body.dataset.landLayers = hasSnapshot && !freeMapLayersOpen ? 'closed' : 'open';
-      layersButton.textContent = freeMapLayersOpen ? 'Hide map layers' : 'Map layers';
-      layersButton.setAttribute('aria-expanded', String(freeMapLayersOpen));
+      browseLayersButton.hidden = hasSnapshot;
       freeFilters.hidden = !hasSnapshot || freeCoverage?.count === null;
       if (!hasSnapshot) return;
       finderKicker.textContent = 'YOUR LAND SEARCH';
@@ -412,15 +456,20 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       matchDetails.textContent = 'Sampling real county GIS records independently of camera zoom. Results are NOT a complete county inventory.';
     } else if (sourcePreview?.state === 'sample') {
       const records = availableResults(summary);
-      matchCount.textContent = sourcePreview.results.length + ' source-sample ' +
-        (sourcePreview.results.length === 1 ? 'match' : 'matches');
-      matchDetails.textContent = sourcePreview.message +
-        (summary.count === null ? '' : ' Local map view: ' + summary.count + ' additional/overlapping preliminary matches.');
+      matchCount.textContent = records.length + (sourcePreview.geographyOnly
+        ? (records.length === 1 ? ' mapped parcel' : ' mapped parcels')
+        : (records.length === 1 ? ' preliminary match' : ' preliminary matches'));
+      const scope = profile.radiusMiles ? ' within ' + profile.radiusMiles + ' mi of the county center' : '';
+      matchDetails.textContent = 'Reviewed ' + sourcePreview.sampled + ' ' + profile.county +
+        ' County GIS records. Pins show the returned parcels' + scope + '. Coverage is not exhaustive.';
+      if (sourcePreview.possiblyMore && !sourcePreview.moreAvailable) matchDetails.textContent += ' Narrow the search to explore beyond this sample.';
       renderResultList(records);
       return;
     } else if (sourcePreview?.state === 'error') {
-      matchCount.textContent = 'County scan unavailable';
-      matchDetails.textContent = sourcePreview.message + ' · ' + summary.message;
+      matchCount.textContent = 'County search unavailable';
+      matchDetails.textContent = sourcePreview.message;
+      enableParcels.disabled = false;
+      enableParcels.textContent = 'Retry county search';
     } else {
       matchCount.textContent = summary.count === null
         ? 'Not evaluated yet'
@@ -431,8 +480,10 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
   }
   const onLayerResult = (event) => {
     if (!current || event?.detail?.county !== current.county) return;
+    if (sourcePreview?.state === 'error') return;
     enableParcels.disabled = false;
     enableParcels.textContent = event.detail.ok ? 'Refresh county parcels' : 'Retry county parcels';
+    if (sourcePreview?.state === 'sample' || sourcePreview?.state === 'loading') return;
     if (!event.detail.ok) {
       matchDetails.textContent = 'County parcel layer unavailable: ' + event.detail.message +
         '. No source-backed results can be claimed.';
@@ -449,6 +500,15 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
     row.append(icon(`ldos-map-key ldos-map-key-${kind}`, '—'), icon('', label));
     rows.append(row);
   }
+  const candidateKey = document.createElement('div');
+  candidateKey.className = 'ldos-map-legend-item';
+  candidateKey.append(icon('ldos-map-key ldos-map-key-candidate', '●'), icon('', 'Parcel result · select a pin to open'));
+  candidateKey.hidden = true;
+  const lookupKey = document.createElement('div');
+  lookupKey.className = 'ldos-map-legend-item';
+  lookupKey.append(icon('ldos-map-key ldos-map-key-lookup', '●'), icon('', 'Parcel or owner lookup'));
+  lookupKey.hidden = true;
+
   function clearNavigationLabels() {
     for (const entity of navLabels) viewer.entities.removeById(entity.id);
     navLabels = [];
@@ -500,21 +560,28 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       viewports: [...viewportByCounty.values()],
     });
     const combined = availableResults(summary);
-    for (const candidate of combined.slice(0, 24)) {
+    const keyFor = item => item.county + ':' + item.parcelId;
+    const markers = new Map(combined.map(item => [keyFor(item), item]));
+    const lookupKeys = new Set();
+    for (const item of lookupResults) {
+      const key = keyFor(item);
+      lookupKeys.add(key);
+      markers.set(key, item);
+    }
+    for (const [key, candidate] of markers) {
       viewer.entities.add({
         id: 'ldos-candidate:' + candidate.county + ':' + candidate.parcelId,
         name: candidate.label,
         position: Cesium.Cartesian3.fromDegrees(candidate.point.lon, candidate.point.lat),
         point: {
-          pixelSize: 11,
-          color: Cesium.Color.fromCssColorString('#16866e'),
+          pixelSize: 15,
+          color: Cesium.Color.fromCssColorString(lookupKeys.has(key) ? '#195ca8' : '#087e62'),
           outlineColor: Cesium.Color.WHITE,
-          outlineWidth: 2,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          outlineWidth: 3,
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
         },
         label: {
-          text: 'Possible source match',
+          text: 'Parcel ' + candidate.parcelId,
           fillColor: Cesium.Color.WHITE,
           showBackground: true,
           backgroundColor: Cesium.Color.fromCssColorString('#1a4153').withAlpha(0.9),
@@ -525,6 +592,8 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       });
       candidateMarkers.push(candidate);
     }
+    candidateKey.hidden = !combined.length;
+    lookupKey.hidden = !lookupKeys.size;
     updateFinder();
     viewer.scene.requestRender?.();
     return summary;
@@ -535,11 +604,11 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
     if (current) addLegendLine('county', `${current.county} County (Census)`);
     if (withNearby) addLegendLine('neighbor', 'Neighbor county borders (context only)');
     if (withRadius) addLegendLine('radius', `${current.radiusMiles}-mile radius from Census county internal point`);
-    if (candidateMarkers.length) addLegendLine('candidate', 'Green pins: tentative source-acreage / address matches');
+    rows.append(candidateKey, lookupKey);
     description.textContent = message;
   }
 
-  async function erase() {
+  function erase() {
     for (const source of sources) viewer.dataSources.remove(source, true);
     sources = [];
     viewer.scene.requestRender?.();
@@ -569,21 +638,29 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
     freeCoverage = null;
     freeCounty = null;
     freeSnapshotPinned = false;
-    freeMapLayersOpen = false;
     sourceScan?.abort();
     sourceScan = null;
     labelsScan?.abort();
     labelsScan = null;
     clearNavigationLabels();
     sourcePreview = null;
+    lookupResults = [];
+    pendingLookup = null;
+    candidateKey.hidden = true;
+    lookupKey.hidden = true;
+    openedDuringSearch = false;
     controller?.abort();
     controller = new AbortController();
     const signal = controller.signal;
-    const wasGuided = Boolean(current?.county);
     current = criteria?.county ? criteria : null;
-    if (current && !wasGuided) document.body.dataset.landLayers = 'closed';
-    if (!current) document.body.dataset.landLayers = 'open';
-    await erase();
+    if (current) onGuidedNavigation?.();
+    if (current) document.body.dataset.landSearchCounty = current.county;
+    else delete document.body.dataset.landSearchCounty;
+    setLayersOpen(false);
+    moreButton.disabled = false;
+    enableParcels.disabled = false;
+    enableParcels.textContent = 'Enable county parcels';
+    erase();
     censusCenter = null;
     boundaryAvailable = false;
     neighborsVisible = false;
@@ -612,6 +689,10 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
               const contextSource = await loadLineSource(nearby, '#869daf', 1.8);
               if (signal.aborted || token !== sequence || destroyed) return;
               await viewer.dataSources.add(contextSource);
+              if (signal.aborted || token !== sequence || destroyed) {
+                viewer.dataSources.remove(contextSource, true);
+                return;
+              }
               sources.push(contextSource);
               // In Free Explorer the native Map Layers panel owns the left rail.
               // Do NOT open the separate Search Geography card over it. The
@@ -633,6 +714,14 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       status('This county has no supported source configuration.');
       return;
     }
+    const supportsPreview = HIGH_ALTITUDE_DISCOVERY_COUNTIES.includes(current.county);
+    if (supportsPreview) {
+      if (current.radiusMiles === 0) void loadSourcePreview();
+      else {
+        sourcePreview = { state: 'loading', results: [] };
+        updateFinder();
+      }
+    }
     status('Loading official county outlines…');
     try {
       const features = await fetchCounties(censusCountyUrl({ geoid: selected.fips }), signal);
@@ -642,6 +731,8 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       const point = countyPoint(county);
       if (!point) throw new Error('Census county internal point was not returned');
       censusCenter = point;
+      if (current.radiusMiles > 0 && !openedDuringSearch) frameGuidedRadius(viewer, point, current.radiusMiles);
+      if (supportsPreview && current.radiusMiles > 0) void loadSourcePreview();
       updateFinder();
       let neighbors = [];
       let neighborsUnavailable = false;
@@ -684,6 +775,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
         if (signal.aborted || token !== sequence || destroyed) return;
         for (const source of resultSources) {
           await viewer.dataSources.add(source);
+          if (signal.aborted || token !== sequence || destroyed) return;
           sources.push(source);
         }
         boundaryAvailable = true;
@@ -708,40 +800,14 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
           labelsStatus.textContent = 'City/highway labels unavailable from source services; map remains navigable.';
           console.warn('Census/TxDOT map labels unavailable:', error);
         });
-        // County discovery uses acreage predicates at the source itself. This
-        // is bounded sampling, not an inaccurate promise of countywide counts.
-        if (HIGH_ALTITUDE_DISCOVERY_COUNTIES.includes(current.county)) {
-          sourceScan = new AbortController();
-          const sampleController = sourceScan;
-          sourcePreview = { state: 'loading', results: [] };
-          updateFinder();
-          void fetchHighAltitudeDiscovery({
-            criteria: current, center: point, signal: sampleController.signal,
-          }).then((snapshot) => {
-            if (sampleController.signal.aborted || token !== sequence || destroyed) return;
-            sourcePreview = snapshot;
-            renderCandidateMarkers();
-          }).catch((error) => {
-            if (sampleController.signal.aborted || token !== sequence || destroyed) return;
-            sourcePreview = {
-              state: 'error', results: [],
-              message: 'Travis countywide preview source error: ' +
-                (error instanceof Error ? error.message : 'Unknown source failure'),
-            };
-            console.warn('High-altitude discovery unavailable:', error);
-            updateFinder();
-          });
-        } else {
-          sourcePreview = { state: 'unsupported', results: [] };
-        }
-        const summary = renderCandidateMarkers();
+        renderCandidateMarkers();
         status(
           neighborsUnavailable
             ? 'Source county line loaded; neighboring boundaries unavailable. Radius is a distance guide.'
             : 'Source geometry only · match totals appear in the left search panel for loaded parcel views.',
           { withRadius: current.radiusMiles > 0, withNearby: neighbors.length > 0 },
         );
-        await viewer.flyTo(main, { duration: 1.5 });
+        if (current.radiusMiles === 0 && !openedDuringSearch) await viewer.flyTo(main, { duration: 1.5 });
         viewer.scene.requestRender?.();
       } finally {
         if (signal.aborted || token !== sequence || destroyed) {
@@ -750,6 +816,10 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       }
     } catch (error) {
       if (signal.aborted || token !== sequence || destroyed) return;
+      if (supportsPreview && current.radiusMiles > 0 && !censusCenter) {
+        sourcePreview = { state: 'error', results: [], message: 'The Census county center is unavailable for this radius.' };
+        updateFinder();
+      }
       console.warn('Census county boundary unavailable:', error);
       status(`County boundary unavailable: ${error.message}. No guessed boundaries displayed.`);
     }
@@ -816,6 +886,10 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
   const onParcelViewport = (event) => {
     const { county, complete, parcels, reason, coverage } = event?.detail || {};
     if (typeof county !== 'string') return;
+    if (reason === 'not-complete' && lookupResults[0]?.county === county) {
+      lookupResults = [];
+      renderCandidateMarkers();
+    }
     viewportByCounty.set(county, {
       county,
       complete: complete === true,
@@ -878,11 +952,14 @@ export function createDiscoveryMap({ viewer, initialCriteria = null } = {}) {
       if (typeof unlistenFreeCamera === 'function') unlistenFreeCamera();
       clearNavigationLabels();
       altimeter.destroy();
+      window.removeEventListener('bdp:land-search', onLookupStarted);
+      window.removeEventListener('bdp:land-search-result', onLookupFinished);
       window.removeEventListener('land:parcel-viewport', onParcelViewport);
       window.removeEventListener('land:discovery-layer-result', onLayerResult);
       click.destroy();
       clearCandidateMarkers();
       void erase();
+      browseLayersButton.remove();
       sidebar.remove();
       delete document.body.dataset.landProfile;
       delete document.body.dataset.landLayers;

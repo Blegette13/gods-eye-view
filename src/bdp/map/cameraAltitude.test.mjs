@@ -4,7 +4,7 @@ import * as Cesium from 'cesium';
 import {
   FREE_BROWSE_HEIGHT_METERS,
   cameraHeightMeters, formatCameraHeight, freeBrowseLookPoint,
-  frameFreeBrowse, mountCameraAltimeter,
+  frameFreeBrowse, mountCameraAltimeter, frameGuidedRadius, installTexasNavigation, TEXAS_MAX_ZOOM_METERS,
 } from './cameraAltitude.js';
 
 function viewer(height, latitude = 30.2672, longitude = -97.7431) {
@@ -82,4 +82,37 @@ test('invalid camera heights cannot become fabricated altitude readings', () => 
   assert.equal(formatCameraHeight(null), 'Height unavailable');
   assert.equal(formatCameraHeight(-1), 'Height unavailable');
   assert.equal(cameraHeightMeters(null), null);
+});
+
+
+test('a ten-mile radius opens at 100 km, and larger search areas can fit beyond it', () => {
+  const targets = [];
+  const camera = { flyTo: pose => targets.push(Cesium.Cartographic.fromCartesian(pose.destination)),
+    getRectangleCameraCoordinates: () => Cesium.Cartesian3.fromDegrees(-97.6, 30.67, 45000) };
+  const point = { lat: 30.67, lon: -97.6 };
+  frameGuidedRadius({ camera }, point, 10);
+  assert.ok(Math.abs(targets[0].height - 100000) < 1);
+  assert.ok(Math.abs(Cesium.Math.toDegrees(targets[0].latitude) - point.lat) < 0.001);
+  camera.getRectangleCameraCoordinates = () => Cesium.Cartesian3.fromDegrees(-97.6, 30.67, 180000);
+  frameGuidedRadius({ camera }, point, 50);
+  assert.ok(targets[1].height > 180000);
+});
+
+test('Texas navigation preserves a local view and brings an out-of-region camera back to Texas', () => {
+  let ended;
+  const poses = [];
+  const v = { camera: { setView: pose => poses.push(Cesium.Cartographic.fromCartesian(pose.destination)),
+    positionCartographic: Cesium.Cartographic.fromDegrees(-97.6, 30.67, 101500),
+    moveEnd: { addEventListener(listener) { ended = listener; return () => { ended = null; }; } } },
+    scene: { screenSpaceCameraController: { maximumZoomDistance: Infinity }, requestRender() {} } };
+  const dispose = installTexasNavigation(v);
+  assert.equal(v.scene.screenSpaceCameraController.maximumZoomDistance, TEXAS_MAX_ZOOM_METERS);
+  ended();
+  assert.equal(poses.length, 1);
+  v.camera.positionCartographic = Cesium.Cartographic.fromDegrees(2.35, 48.86, 18000000);
+  ended();
+  assert.ok(Math.abs(Cesium.Math.toDegrees(poses[1].longitude) + 100.05) < 0.001);
+  assert.ok(poses[1].height <= TEXAS_MAX_ZOOM_METERS);
+  dispose();
+  assert.equal(ended, null);
 });

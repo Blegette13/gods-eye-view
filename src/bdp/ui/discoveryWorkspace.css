@@ -547,7 +547,16 @@ body[data-land-profile='active'][data-land-layers='open'] #left-panel-stack {
 }
 body[data-land-view='acquisitions'] #land-discovery-finder { display: none !important; }
 body[data-land-view='acquisitions'] #land-discovery-map-legend { display: none !important; }
-#land-discovery-map-legend .ldos-map-key-candidate { background: #16866e; }
+#land-discovery-map-legend .ldos-map-key-candidate,
+#land-discovery-map-legend .ldos-map-key-lookup {
+  width: 11px;
+  height: 11px;
+  margin-inline: 6px;
+  border: 1px solid white;
+  box-shadow: 0 0 0 1px #537081;
+}
+#land-discovery-map-legend .ldos-map-key-candidate { background: #087e62; }
+#land-discovery-map-legend .ldos-map-key-lookup { background: #195ca8; }
 
 @media(max-width: 1100px) {
   body[data-bdp-product='land-development-os'] #land-search-bar { top: 70px; width: min(410px, calc(100vw - 32px)); }
@@ -1147,4 +1156,9 @@ body[data-land-profile='browse'] #land-discovery-finder
   .ldos-discovery-list-heading {
   margin-top: 9px;
   padding-top: 9px;
+}
+
+body[data-land-view='acquisitions'] #land-browse-layers,
+#land-discovery-map-legend .ldos-map-legend-item[hidden] {
+  display: none !important;
 }

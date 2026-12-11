@@ -1,3 +1,4 @@
+import { parcelMapMarker } from '../bdp/map/candidateHints.js';
 import { DataLayerManager } from '../data/manager.js';
 import flightsLayer from '../data/flights.js';
 import militaryFlightsLayer from '../data/militaryFlights.js';
@@ -261,10 +262,12 @@ export function createStandaloneData({
                   kind: 'owner',
                   query: command.value,
                   count: parcels.length,
+                  markers: parcels.map(parcelMapMarker).filter(Boolean),
                   county,
                 }
               : {
                   ok: false,
+                  county,
                   kind: 'owner',
                   query: command.value,
                   message: `No ${county} parcels found for owner ${command.value}`,
@@ -288,11 +291,13 @@ export function createStandaloneData({
                 kind: 'parcel',
                 query: command.value,
                 parcelId: parcel.parcelId,
+                markers: [parcelMapMarker(parcel)].filter(Boolean),
                 owner: parcel.owner?.name || '',
                 county,
               }
             : {
                 ok: false,
+                county,
                 kind: 'parcel',
                 query: command.value,
                 message: `No ${county} parcel found for ${command.value}`,
@@ -306,6 +311,7 @@ export function createStandaloneData({
         new CustomEvent('bdp:land-search-result', {
           detail: {
             ok: false,
+            county,
             kind: command.kind,
             query: command.value,
             message:

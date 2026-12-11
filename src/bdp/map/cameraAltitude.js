@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { radiusEnvelope } from './discoveryGeography.js';
 
 // WGS84 ellipsoid heights are NOT above ground level or aircraft data.
 export const FREE_BROWSE_HEIGHT_METERS = 14000;
@@ -16,14 +17,63 @@ export function formatCameraHeight(meters) {
   return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
-function validTexasView(latitude, longitude) {
+export function validTexasView(latitude, longitude) {
   return Number.isFinite(latitude) && Number.isFinite(longitude)
     && latitude >= 25 && latitude <= 37 && longitude >= -107 && longitude <= -93;
 }
 
-export function freeBrowseLookPoint(viewer) {
-  const camera = viewer?.camera;
-  if (!camera) return DEFAULT_TEXAS_PILOT_CENTER;
+// Padded regional camera limits, independent of county/legal boundaries.
+export const TEXAS_MAX_ZOOM_METERS = 3000000;
+export function usesTexasMap(viewer) {
+  return viewer?.container?.ownerDocument?.body?.dataset?.bdpProduct === 'land-development-os';
+}
+
+export function texasOverviewPose(viewer) {
+  const extent = Cesium.Rectangle.fromDegrees(-106.9, 25.5, -93.2, 36.8);
+  const position = viewer.camera.getRectangleCameraCoordinates?.(extent);
+  const height = position && Cesium.Cartographic.fromCartesian(position)?.height;
+  return { lat: 31.15, lon: -100.05, alt: Math.min(TEXAS_MAX_ZOOM_METERS, height || 2100000),
+    heading: 0, pitch: -90, roll: 0 };
+}
+
+// Fit the search circle on narrow displays and keep a regional overview for smaller radii.
+export function frameGuidedRadius(viewer, center, miles) {
+  const box = radiusEnvelope(center, miles);
+  if (!box) return;
+  const rectangle = Cesium.Rectangle.fromDegrees(box.west, box.south, box.east, box.north);
+  const fitted = viewer.camera.getRectangleCameraCoordinates(rectangle);
+  const height = Math.max(100000, Cesium.Cartographic.fromCartesian(fitted).height * 1.1);
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(center.lon, center.lat, height),
+    orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+    duration: 1.2,
+  });
+}
+
+export function installTexasNavigation(viewer) {
+  const { camera, scene } = viewer;
+  const controls = scene.screenSpaceCameraController;
+  const previous = controls.maximumZoomDistance;
+  controls.maximumZoomDistance = TEXAS_MAX_ZOOM_METERS;
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(DEFAULT_TEXAS_PILOT_CENTER.longitude, DEFAULT_TEXAS_PILOT_CENTER.latitude, FREE_BROWSE_HEIGHT_METERS),
+    orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+  });
+  const remove = camera.moveEnd.addEventListener(() => {
+    const position = camera.positionCartographic;
+    const ground = viewedGround(viewer) || position;
+    if (position.height <= TEXAS_MAX_ZOOM_METERS + 1 &&
+        validTexasView(Cesium.Math.toDegrees(ground.latitude), Cesium.Math.toDegrees(ground.longitude))) return;
+    const pose = texasOverviewPose(viewer);
+    camera.setView({ destination: Cesium.Cartesian3.fromDegrees(pose.lon, pose.lat, pose.alt),
+      orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } });
+    scene.requestRender();
+  });
+  return () => { remove(); controls.maximumZoomDistance = previous; };
+}
+
+function viewedGround(viewer) {
+  const camera = viewer.camera;
   // The camera can be tens of miles south of what the customer is looking
   // at when tilted. Prefer the globe point at screen center; only use the
   // camera's geographic position when a center pick is unavailable.
@@ -42,7 +92,12 @@ export function freeBrowseLookPoint(viewer) {
       // use the safe camera geographic position rather than block free browse.
     }
   }
-  const p = look || camera.positionCartographic;
+  return look;
+}
+
+export function freeBrowseLookPoint(viewer) {
+  if (!viewer?.camera) return DEFAULT_TEXAS_PILOT_CENTER;
+  const p = viewedGround(viewer) || viewer.camera.positionCartographic;
   const lat = Cesium.Math.toDegrees(p?.latitude ?? Number.NaN);
   const lon = Cesium.Math.toDegrees(p?.longitude ?? Number.NaN);
   return validTexasView(lat, lon)

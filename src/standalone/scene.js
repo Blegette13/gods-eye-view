@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { installTexasNavigation, usesTexasMap } from '../bdp/map/cameraAltitude.js';
 import { createApplicationViewer } from '../app/viewer.js';
 import { registerDataCredits } from '../data/dataCredits.js';
 import { configureCreditKeyboardAccess } from '../creditKeyboard.js';
@@ -40,6 +41,7 @@ export async function createStandaloneScene({
     uninstallRenderGovernor(viewer);
     if (!viewer.isDestroyed()) viewer.destroy();
   });
+  if (usesTexasMap(viewer)) defer(installTexasNavigation(viewer));
   registerDataCredits(viewer);
   configureCreditKeyboardAccess(document);
   loaderStatus.textContent =

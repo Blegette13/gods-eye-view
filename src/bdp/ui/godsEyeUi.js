@@ -68,11 +68,12 @@ function pendingMessage(command) {
 }
 
 function successMessage(result) {
+  const county = result.county ? result.county + ' County · ' : '';
   if (result.kind === 'owner') {
     const count = Number(result.count) || 0;
-    return `${count} parcel${count === 1 ? '' : 's'} · owner ${result.query}`;
+    return `${county}${count} parcel${count === 1 ? '' : 's'} · owner ${result.query}`;
   }
-  return `Parcel ${result.parcelId || result.query || ''} · ${result.owner || 'owner unavailable'}`;
+  return `${county}Parcel ${result.parcelId || result.query || ''} · ${result.owner || 'owner unavailable'}`;
 }
 
 function attachLandSearch(search) {
@@ -81,7 +82,7 @@ function attachLandSearch(search) {
 
   search.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
-    const command = parseBdpLandSearch(search.value);
+    const command = parseBdpLandSearch(search.value, document.body.dataset.landSearchCounty);
     if (!command) return;
 
     event.preventDefault();

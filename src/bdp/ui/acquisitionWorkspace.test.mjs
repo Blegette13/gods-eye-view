@@ -105,7 +105,8 @@ test('startup waits for questionnaire resolution before calling the Cesium appli
   assert.equal(main.slice(intake, startup).includes('application.start('), false,
     'no premature Cesium startup before onboarding');
   const html = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
-  assert.match(html, /<body data-land-entry="pending">/);
+  assert.match(html, /<body[^>]*data-land-entry="pending"[^>]*data-land-layers="closed"/);
+  assert.match(html, /body\[data-land-layers="closed"\] #left-panel-stack\s*\{ display: none !important;/);
   assert.match(html, /:not\(#land-discovery-gate\)/);
 });
 

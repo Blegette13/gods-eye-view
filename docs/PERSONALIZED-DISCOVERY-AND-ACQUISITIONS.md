@@ -4,6 +4,15 @@ The map preview stores its shortlist in the open tab. On a pilot-enabled map, **
 
 The Bexar collaboration pilot adds shared projects, accountable owners and a supervisor decision queue. [Collaborative acquisition boards](STEP-40C-62D-C14-PROJECT-ACQUISITION-BOARDS.md)
 
+
+## Guided search on the Texas map
+
+Choose a county and enter the acreage or ZIP you want to check. The map requests a bounded sample from the selected county GIS service. A radius uses the Census county center. A 10-mile search opens at about 100 km with selectable pins and a property list. Larger search areas adjust to fit the screen. **Load more county source records** continues the sample, up to 320 source rows. Each green pin and list entry opens the same county parcel ID. A parcel or owner lookup uses the selected county unless you name a different one. Its blue pins and county label identify the lookup independently of the guided match count.
+
+The six configured map counties are Bexar, Dallas, Harris, Hays, Travis, and Williamson. Acreage and ZIP depend on what each county publishes. Hays uses a historical parcel copy. A search with only a county, budget, or purpose shows mapped parcels for exploration. Asking price, sale status, and permitted use require separate evidence.
+
+**View Texas** returns to the state overview. **Map layers** opens the layer panel on demand in guided and free browsing.
+
 ## Customer journey
 
 1. **Pre-map discovery.** Before `application.start()` constructs Cesium or initializes live feeds, the user receives a full-screen, accessible intake with optional land purpose, maximum purchase budget, five-digit ZIP, minimum acres and maximum acres. There is a prominent **Explore without criteria** action. All input is validated; no assumption is substituted for missing preferences.

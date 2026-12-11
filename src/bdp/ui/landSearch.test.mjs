@@ -65,3 +65,9 @@ test('rejects empty or oversized land commands', () => {
   assert.equal(parseBdpLandSearch('owner: A'), null);
   assert.equal(parseBdpLandSearch(`owner: ${'x'.repeat(71)}`), null);
 });
+
+test('a guided parcel or owner lookup defaults to the chosen county unless a county is typed', () => {
+  assert.equal(parseBdpLandSearch('parcel: 152367', 'Williamson').county, 'Williamson');
+  assert.equal(parseBdpLandSearch('owner: Town', 'Williamson').county, 'Williamson');
+  assert.equal(parseBdpLandSearch('Bexar parcel: 152367', 'Williamson').county, 'Bexar');
+});

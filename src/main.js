@@ -36,6 +36,7 @@ showLandDiscoveryGate()
       mapDiscovery = createDiscoveryMap({
         viewer: components.scene.viewer,
         initialCriteria: currentCriteria,
+        onGuidedNavigation: () => components.controls.styleManager.beginLocationNavigation(),
       });
       return components;
     });

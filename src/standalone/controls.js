@@ -1,4 +1,5 @@
 import { StyleManager } from '../ui.js';
+import { usesTexasMap } from '../bdp/map/cameraAltitude.js';
 import { flyToAustin } from '../camera.js';
 import { initCockpitCloudEffects } from '../cockpitCloudEffects.js';
 
@@ -21,11 +22,11 @@ export function createStandaloneControls({
   defer(() => cockpitCloudEffects?.destroy());
 
   // If no share link state, do default fly-to Austin
-  if (!styleManager.hasShareState) {
+  if (!styleManager.hasShareState && !usesTexasMap(viewer)) {
     loaderStatus.textContent = 'Flying to Austin, TX...';
     defer(flyToAustin(viewer));
   } else {
-    loaderStatus.textContent = 'Restoring shared view...';
+    loaderStatus.textContent = styleManager.hasShareState ? 'Restoring shared view...' : 'Opening the Texas map…';
   }
 
   return { styleManager, weatherEffects, cockpitCloudEffects };

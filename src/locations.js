@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { usesTexasMap, validTexasView } from './bdp/map/cameraAltitude.js';
 import { viewportBias, placesNearViewRecovery } from './annotations/annotationResolver.js';
 
 /**
@@ -140,11 +141,12 @@ export const GLOBE_VIEW = Object.freeze({
  */
 export function flyToGlobeView(viewer, options = {}) {
   const carto = viewer.camera.positionCartographic;
-  const longitude = Cesium.Math.toDegrees(carto.longitude);
-  const latitude = Cesium.Math.toDegrees(carto.latitude);
+  const longitude = options.overview?.lon ?? Cesium.Math.toDegrees(carto.longitude);
+  const latitude = options.overview?.lat ?? Cesium.Math.toDegrees(carto.latitude);
+  const heightM = options.overview?.alt ?? GLOBE_VIEW.heightM;
   viewer.camera.cancelFlight();
   viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, GLOBE_VIEW.heightM),
+    destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, heightM),
     orientation: {
       heading: 0,
       pitch: Cesium.Math.toRadians(GLOBE_VIEW.pitchDeg),
@@ -159,7 +161,7 @@ export function flyToGlobeView(viewer, options = {}) {
     complete: options.onComplete,
     cancel: options.onCancel,
   });
-  return { latitude, longitude, heightM: GLOBE_VIEW.heightM };
+  return { latitude, longitude, heightM };
 }
 
 /**
@@ -357,6 +359,8 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   // "Sixth Street" spoken over Austin must prefer the Sixth Street on screen, not a
   // same-named road in another city (or the wrong end of town — the W 6th vs E 6th bug).
   let url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`;
+  const texas = usesTexasMap(viewer);
+  if (texas) url += '&components=' + encodeURIComponent('country:US|administrative_area:TX');
   const bias = viewportBias(viewer);
   if (bias) url += `&bounds=${bias}`;
   const response = await fetch(url);
@@ -383,6 +387,11 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     return null;
   }
 
+  if (texas) {
+    if (!validTexasView(lat, lng)) return null;
+    if (viewport && (!validTexasView(viewport.southwest?.lat, viewport.southwest?.lng) ||
+        !validTexasView(viewport.northeast?.lat, viewport.northeast?.lng))) viewport = null;
+  }
   const requestedRange = finitePositive(options.range);
   const duration = finitePositive(options.duration) || 3.0;
   const navigationMode = geocodeNavigationMode(types);
