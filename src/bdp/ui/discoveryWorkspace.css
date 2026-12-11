@@ -1172,3 +1172,11 @@ body[data-land-view='acquisitions'] #land-browse-layers,
 .ldos-board-work-button { background: #205d7e; color: white; padding: .65rem .85rem; border: 0; border-radius: 7px; cursor: pointer; }
 
 .ldos-card-work-summary:not(:empty) { margin: .6rem 0; border-left: 3px solid #378271; padding-left: .65rem; }
+
+.ldos-county-record { margin: 1rem 0; background: #f5f9fa; border: 1px solid #ccdce1; border-radius: .7rem; padding: .85rem 1rem; }
+.ldos-county-record form { max-width: 48rem; }
+.ldos-county-record form > a, .ldos-record-actions a { color: #205d7e; font-weight: 650; }
+.ldos-record-actions { display: grid; gap: .65rem; margin: .75rem 0; }
+.ldos-record-actions button, .ldos-county-record button { border: 0; border-radius: .45rem; background: #205d7e; color: white; padding: .65rem .9rem; cursor: pointer; }
+.ldos-record-boundary-return { position: fixed; bottom: 3.5rem; left: 50%; transform: translateX(-50%); z-index: 15; background: #17374a; color: white; border: 1px solid #eaa954; border-radius: .6rem; padding: .65rem 1rem; cursor: pointer; }
+.ldos-county-record label[hidden], .ldos-record-actions[hidden], .ldos-county-record[hidden], .ldos-record-boundary-return[hidden], body[data-land-view='acquisitions'] .ldos-record-boundary-return { display: none !important; }

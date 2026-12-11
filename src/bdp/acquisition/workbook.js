@@ -158,6 +158,7 @@ export function parcelWorkbook({
   addNote,
   readNotes,
   getScreening,
+  districtUrl = directory,
   initialTab,
   onTab,
   editable = true,
@@ -332,7 +333,7 @@ export function parcelWorkbook({
         screenState ||
           (getScreening
             ? 'Run the checks to see current source coverage.'
-            : 'Use the county and map sources to document this project review.'),
+            : entry.countyRecord ? 'Attach a parcel boundary to run GIS checks, or record dated findings from the county and map sources.' : 'Use the county and map sources to document this project review.'),
       ),
     );
     if (screening?.sourceCoverage) {
@@ -411,7 +412,7 @@ export function parcelWorkbook({
       'For each check, record who is handling it, the due date and the evidence reviewed.',
     );
     const refs = el('p', null, 'acq-links');
-    refs.append(link('Appraisal district and tax office directory', directory));
+    refs.append(link('Appraisal district and tax office directory', districtUrl));
     if (review.recordLookup.url)
       refs.append(link(review.recordLookup.label, review.recordLookup.url));
     refs.append(link('Texas title guidance', review.guidanceUrl));

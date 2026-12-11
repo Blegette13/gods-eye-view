@@ -1,3 +1,4 @@
+import { TEXAS_COUNTIES, MAP_PARCEL_COUNTIES, texasCounty, hasParcelMap } from '../config/texasCounties.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,10 +15,13 @@ test('the coverage register accounts for each Texas county and matches the confi
   assert.equal(rows.length, TEXAS_COUNTY_COUNT);
   assert.equal(new Set(rows.map(row => row[0])).size, TEXAS_COUNTY_COUNT);
   assert.equal(new Set(rows.map(row => row[1])).size, TEXAS_COUNTY_COUNT);
-  assert.equal(rows.filter(row => row[2] === 'Configured').length, pilot.size);
-  for (const [id, name, map, lookup, board] of rows) {
+  assert.equal(rows.filter(row => row[2] === 'Configured').length, MAP_PARCEL_COUNTIES.length);
+  assert.equal(TEXAS_COUNTIES.length, 254);
+  for (const [id, name, map, lookup, board, local] of rows) {
     assert.match(id, /^48\d{3}$/);
-    assert.equal(map, pilot.has(id) ? 'Configured' : 'Outside pilot');
+    assert.equal(texasCounty(id)?.name, name);
+    assert.equal(map, hasParcelMap(name) ? 'Configured' : 'County record entry');
+    assert.equal(local, hasParcelMap(name) ? 'Map or county record' : 'County record');
     if (pilot.has(id)) assert.equal(name, pilot.get(id));
     assert.equal(lookup, id === '48029' ? 'Published BCAD records' : pilot.has(id) ? 'Samples and district link' : 'Outside pilot');
     assert.equal(board, id === '48029' ? 'Development pilot' : 'Outside pilot');

@@ -195,7 +195,7 @@ test('session shortlist creates separate stage board, moves parcel, and returns 
     assert.equal(board.hidden, false);
     assert.equal(instance.entries().length, 1);
     assert.equal(find(board, (node) => node.className === 'ldos-board-lane').length, 5);
-    const select = find(board, (node) => node.tagName === 'select')[0];
+    const select = find(board, (node) => node.tagName === 'select' && node.getAttribute('aria-label')?.startsWith('Pipeline stage'))[0];
     select.value = 'Due Diligence';
     select.listeners.change[0]({});
     assert.equal(instance.entries()[0].stage, 'Due Diligence');

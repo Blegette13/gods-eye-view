@@ -1,3 +1,5 @@
+import { brewsterCadAdapter, elPasoCadAdapter } from '../cad/districtParcelMaps.js';
+
 export const BDP_SOURCE_METHOD = Object.freeze({
   API: 'api',
   GIS_SERVICE: 'gis-service',
@@ -27,6 +29,20 @@ export const BDP_REFRESH_CLASS = Object.freeze({
   ANNUAL: 'annual',
   ON_DEMAND: 'on-demand',
 });
+
+function districtParcelSource(adapter) {
+  return Object.freeze({
+    id: adapter.id.replace(/-cad$/, '-parcels'),
+    label: adapter.source,
+    method: BDP_SOURCE_METHOD.GIS_SERVICE,
+    authority: BDP_AUTHORITY.PRIMARY,
+    refreshClass: BDP_REFRESH_CLASS.ON_DEMAND,
+    onDemandRefresh: true,
+    cacheTtlMs: 24 * 60 * 60 * 1000,
+    url: adapter.sourceUrl,
+    notes: 'The district publishes this parcel layer through its public GIS map.',
+  });
+}
 
 /**
  * Initial BDP source policy. Cadences describe when BDP should check the
@@ -87,6 +103,8 @@ export const BDP_DATA_SOURCES = Object.freeze({
     url: 'https://www.gis.hctx.net/arcgis/rest/services/HCAD/Parcels/MapServer/0',
     notes: 'Official county-hosted HCAD polygons with account/owner/tax-year/appraisal fields. Currency remains unverified; reported acreage is not surveyed land. Stacked accounts can share geometry and must not be treated as separate physical land.',
   }),
+  brewsterParcels: districtParcelSource(brewsterCadAdapter),
+  elPasoParcels: districtParcelSource(elPasoCadAdapter),
   texasRailroadCommission: Object.freeze({
     id: 'texas-rrc',
     label: 'Railroad Commission of Texas GIS',

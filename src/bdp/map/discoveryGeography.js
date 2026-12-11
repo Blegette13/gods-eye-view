@@ -1,4 +1,4 @@
-import { PILOT_COUNTIES } from '../acquisition/session.js';
+import { texasCounty } from '../config/texasCounties.js';
 
 export const CENSUS_COUNTY_SOURCE =
   'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1/query';
@@ -22,7 +22,7 @@ export function censusCountyUrl({ geoid = null, envelope = null } = {}) {
 }
 
 export function countyForCriteria(criteria) {
-  return PILOT_COUNTIES.find(({ name }) => name === criteria?.county) || null;
+  return texasCounty(criteria?.county);
 }
 
 function finiteCoord(value, max) {

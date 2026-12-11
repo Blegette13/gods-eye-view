@@ -1,3 +1,4 @@
+import { appraisalDirectoryUrl, hasParcelMap } from '../config/texasCounties.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -127,6 +128,7 @@ function fixture({ preview = null, named = null } = {}) {
     frameGuidedRadius: () => { flights += 1; },
     frameFreeBrowse: (view) => { view.freeBrowseFramed = true; },
     freeBrowseLookPoint: () => ({ latitude: 30.27, longitude: -97.74 }),
+    appraisalDirectoryUrl, hasParcelMap, mountCountyRecordBoundary: () => ({ onMapClick() {}, destroy() {} }),
     mountCameraAltimeter: () => ({ destroy() {} }),
     usesSpatialParcelSample: county => ['Bexar', 'Dallas'].includes(county),
     HIGH_ALTITUDE_DISCOVERY_COUNTIES: ['Travis', 'Williamson'], COUNTY_SCAN_LIMIT: 320,
@@ -164,7 +166,8 @@ test('guided search replaces layers, tracks loaded match count and clears stale 
     assert.equal(env.sources.length, 2, 'Census county boundary and radius use sourced data');
     assert.equal(env.flights, 1);
 
-    const [enable, toggleLayers] = find(finder, (node) => node.tagName === 'button');
+    const [enable] = find(finder, node => node.tagName === 'button' && node.textContent === 'Enable Travis parcels');
+    const [toggleLayers] = find(finder, node => node.tagName === 'button' && node.textContent === 'Map layers');
     let activated;
     env.window.addEventListener('land:discovery-enable-county', (event) => {
       activated = event.detail.county;
@@ -202,6 +205,26 @@ test('guided search replaces layers, tracks loaded match count and clears stale 
     toggleLayers.listeners.click();
     assert.equal(env.body.dataset.landLayers, 'open');
     assert.equal(toggleLayers.attributes['aria-expanded'], 'true');
+  } finally {
+    map.destroy();
+  }
+});
+
+test('a county without a parcel feed opens its own records without inventing search results', async () => {
+  const env = fixture();
+  const map = env.create({ viewer: env.viewer, initialCriteria: normalizeLandCriteria({ county: 'Presidio', acresMin: 1 }) });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    const [count] = find(env.body, node => node.id === 'ldos-discovery-match-count');
+    const [actions] = find(env.body, node => node.className === 'ldos-record-actions');
+    assert.equal(count.textContent, 'County-record access');
+    assert.equal(actions.hidden, false);
+    assert.match(actions.children[0].href, /presidio\.php$/);
+    let county;
+    env.window.addEventListener('land:county-record-entry', event => { county = event.detail.county; });
+    actions.children[1].listeners.click();
+    assert.equal(county, 'Presidio');
+    assert.equal(env.markers.length, 0);
   } finally {
     map.destroy();
   }

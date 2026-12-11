@@ -1,3 +1,6 @@
+import { appraisalDirectoryUrl } from '../config/texasCounties.js';
+import { countyRecordForm } from './countyRecordForm.js';
+import { parcelFromCountyRecord } from '../acquisition/countyRecord.js';
 import {
   createAcquisitionSession, reviewLandCriteria,
 } from '../acquisition/session.js';
@@ -19,7 +22,7 @@ function button(label, className, callback) {
   element.addEventListener('click', callback);
   return element;
 }
-function pilotLink(label, href, className) {
+function externalLink(label, href, className) {
   const link = make('a', className, label);
   link.setAttribute('href', href);
   link.setAttribute('target', '_blank');
@@ -77,7 +80,7 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   });
   nav.append(mapButton);
   if (pilotInvitationsEnabled) {
-    nav.append(pilotLink('Acquisition board', '/pilot/workspace#saved-panel', 'ldos-nav-button'));
+    nav.append(externalLink('Acquisition board', '/pilot/workspace#saved-panel', 'ldos-nav-button'));
   }
   nav.append(boardButton, refineButton, browseButton);
 
@@ -92,12 +95,12 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   const header = make('div', 'ldos-board-header');
   const headingBlock = make('div', '');
   headingBlock.append(
-    make('p', 'ldos-board-eyebrow', 'ACQUISITIONS · TEXAS PILOT'),
+    make('p', 'ldos-board-eyebrow', 'ACQUISITIONS · TEXAS'),
     make('h1', '', localBoardName),
     make('p', 'ldos-board-lede', 'Screen a property, document diligence and price the deal. Group parcels into a packet to review the combined cost.'),
   );
   if (pilotInvitationsEnabled) {
-    headingBlock.append(pilotLink('Pilot invitations', '/pilot/invitations', 'ldos-board-invitations'));
+    headingBlock.append(externalLink('Pilot invitations', '/pilot/invitations', 'ldos-board-invitations'));
   }
   header.append(headingBlock, button('Back to map →', 'ldos-board-back', () => open('map')));
   const sessionNotice = make('p', 'ldos-board-session-notice');
@@ -108,7 +111,15 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   const criteriaBlock = make('section', 'ldos-board-criteria');
   const lanes = make('div', 'ldos-board-lanes');
   lanes.setAttribute('aria-label', 'Acquisition pipeline stages');
-  board.append(header, sessionNotice, boardStatus, workArea, criteriaBlock, packetArea, lanes);
+  const intake = countyRecordForm({
+    getCounty: () => criteria?.county,
+    save(input, editingKey) {
+      const entry = acquisitions.saveCountyRecord(input, editingKey);
+      boardStatus.textContent = 'County record opened on the board.';
+      openWorkbook(entry);
+    },
+  });
+  board.append(header, sessionNotice, boardStatus, workArea, intake.panel, criteriaBlock, packetArea, lanes);
 
   function open(view, { focusParcel = false } = {}) {
     if (current === 'acquisitions' && view === 'map' && !focusParcel)
@@ -129,12 +140,19 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   }
 
   async function screenParcel(entry) {
-    let parcel = sourceParcels.get(entry.key);
+    let parcel = entry.countyRecord ? parcelFromCountyRecord(entry) : sourceParcels.get(entry.key);
     if (!parcel?.property?.geometry) {
       const adapters = import.meta.glob('../cad/*Adapter.js');
-      const load = adapters['../cad/' + entry.county.toLowerCase() + 'Adapter.js'];
-      if (!load) throw Error('County source unavailable');
-      parcel = await (await load()).default.fetchParcel(entry.parcelId);
+      let adapter;
+      if (entry.county === 'Brewster' || entry.county === 'El Paso') {
+        const {brewsterCadAdapter, elPasoCadAdapter} = await import('../cad/districtParcelMaps.js');
+        adapter = entry.county === 'Brewster' ? brewsterCadAdapter : elPasoCadAdapter;
+      } else {
+        const load = adapters['../cad/' + entry.county.toLowerCase() + 'Adapter.js'];
+        if (!load) throw Error('County source unavailable');
+        adapter = (await load()).default;
+      }
+      parcel = await adapter.fetchParcel(entry.parcelId);
     }
     if (!parcel || parcel.parcelId !== entry.parcelId || parcel.county !== entry.county) throw Error('Parcel source changed');
     return fetchBdpParcelIntelligence(parcel);
@@ -148,17 +166,29 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
     const findings = reviewLandCriteria(criteria, entry).map(({field,status}) => [field,
       status === 'reported-match' ? 'Source indicates match' : status === 'reported-outside' ? 'Source indicates outside' : 'Unknown']);
     workArea.append(back, make('h2', '', entry.address), make('p', '', entry.county + ' County · Parcel ' + entry.parcelId),
-      parcelWorkbook({entry, criteria, findings, getScreening: () => screenParcel(entry),
+      parcelWorkbook({entry, criteria, findings, districtUrl: appraisalDirectoryUrl(entry.county),
+        getScreening: entry.countyRecord && !entry.countyRecord.geometry ? null : () => screenParcel(entry),
         save(section,value) { const ok = acquisitions.saveWork(entry.key,section,value); renderBoard(); return ok; },
         addNote(note) { const ok = acquisitions.addNote(entry.key,note); renderBoard(); return ok; },
         readNotes: () => ({ notes: acquisitions.all().find(e => e.key === entry.key)?.notes || [], next: null }),
       }));
+    const record = entry.countyRecord || entry.originalCountyRecord;
+    if (record) {
+      const source = make('p', '', 'County record · ');
+      const address = URL.canParse(record.reference) ? new URL(record.reference) : null;
+      const label = address && ['https:', 'http:'].includes(address.protocol)
+        ? externalLink('Open recorded source', address.href, 'ldos-board-link') : record.reference;
+      source.append(label, ' · Checked ' + record.checkedOn);
+      workArea.append(source);
+    }
+    if (entry.countyRecord) workArea.append(button('Edit county record or boundary', 'ldos-board-link',
+      () => openIntake(entry.county, entry.parcelId, entry)));
     renderBoard(); board.scrollTop = 0; back.focus?.();
   }
   function renderBoard() {
     const entries = acquisitions.all();
     workArea.hidden = openedKey === null;
-    criteriaBlock.hidden = packetArea.hidden = lanes.hidden = !workArea.hidden;
+    intake.panel.hidden = criteriaBlock.hidden = packetArea.hidden = lanes.hidden = !workArea.hidden;
     sessionNotice.textContent = acquisitions.survivesReload()
       ? 'Private tab preview. Parcels, notes and packets survive a refresh in this tab. Closing the tab ends this workspace.'
       : 'Private session preview. Parcels, notes and packets are held in memory until this tab reloads or closes.';
@@ -196,7 +226,7 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
       for (const entry of items) {
         const card = make('article', 'ldos-acquisition-card');
         card.append(
-          make('div', 'ldos-acquisition-county', `${entry.county} County · Source record`),
+          make('div', 'ldos-acquisition-county', `${entry.county} County · ${entry.countyRecord ? 'Entered from county record' : 'Mapped parcel'}`),
           make('h3', '', entry.address),
           make('p', 'ldos-acquisition-id', `Parcel ID: ${entry.parcelId}`),
           make('p', 'ldos-acquisition-owner', `CAD-listed owner: ${entry.ownerReported}`),
@@ -264,8 +294,14 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
         stageLabel.append(select);
         const actions = make('div', 'ldos-board-card-actions');
         if (pilotInvitationsEnabled && entry.memberBoardPath)
-          actions.append(pilotLink('Review in my signed-in board', entry.memberBoardPath, 'ldos-board-link'));
-        actions.append(
+          actions.append(externalLink('Review in my signed-in board', entry.memberBoardPath, 'ldos-board-link'));
+        if (entry.countyRecord) {
+          actions.append(button('Edit county record', 'ldos-board-link', () => openIntake(entry.county, entry.parcelId, entry)));
+          if (entry.countyRecord.geometry) actions.append(button('View supplied boundary', 'ldos-board-link', () => {
+            open('map', { focusParcel: true });
+            window.dispatchEvent(new CustomEvent('land:record-boundary', {detail: entry}));
+          }));
+        } else actions.append(
           button('View on map', 'ldos-board-link', () => {
             open('map', { focusParcel: true });
             const input = document.getElementById('location-search');
@@ -274,6 +310,8 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
               detail: { kind: 'parcel', county: entry.county, value: entry.parcelId },
             }));
           }),
+        );
+        actions.append(
           button('Remove', 'ldos-board-remove', () => {
             if (!acquisitions.remove(entry.key)) boardStatus.textContent = 'This parcel belongs to a packet. Edit or dissolve the packet first.';
             else { sourceParcels.delete(entry.key); boardStatus.textContent = 'Parcel removed.'; }
@@ -287,6 +325,14 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
     }
   }
 
+  function openIntake(county, id = '', entry = null) {
+    openedKey = null;
+    open('acquisitions');
+    intake.open(county, id, entry);
+    intake.panel.scrollIntoView?.({block:'nearest'});
+  }
+  const onRecordEntry = event => openIntake(event.detail?.county, event.detail?.parcelId);
+  window.addEventListener('land:county-record-entry', onRecordEntry);
   const onSave = (event) => {
     const added = acquisitions.add(event?.detail?.parcel);
     if (!added) return;
@@ -303,6 +349,7 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   return Object.freeze({
     open, getCriteria: () => criteria, entries: acquisitions.all,
     destroy() {
+      window.removeEventListener('land:county-record-entry', onRecordEntry);
       window.removeEventListener('land:acquisition-add', onSave);
       nav.remove(); board.remove();
       delete document.body.dataset.landView;

@@ -15,6 +15,8 @@ export const LAND_LAYER_GROUPS = Object.freeze([
       'bdp-hays-parcels',
       'bdp-dallas-parcels',
       'bdp-harris-parcels',
+      'bdp-el-paso-parcels',
+      'bdp-brewster-parcels',
     ]),
   }),
   Object.freeze({

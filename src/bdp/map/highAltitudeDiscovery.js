@@ -4,12 +4,15 @@ import { normalizeHarrisFeature, HARRIS_PARCEL_LAYER_URL } from '../cad/harrisAd
 import { normalizeHaysFeature, HAYS_PARCEL_LAYER_URL } from '../cad/haysAdapter.js';
 import { normalizeTravisFeature, TRAVIS_PARCEL_LAYER_URL } from '../cad/travisAdapter.js';
 import { normalizeWilliamsonFeature, WILLIAMSON_PARCEL_LAYER_URL } from '../cad/williamsonAdapter.js';
+import { brewsterCadAdapter, elPasoCadAdapter } from '../cad/districtParcelMaps.js';
 import { radiusEnvelope } from './discoveryGeography.js';
 import { suggestViewportParcels } from './candidateHints.js';
 
 // Request only the public fields needed to place and evaluate a candidate.
 // Opening it still retrieves the full record through the county's exact-ID adapter.
 const sources = {
+  Brewster: brewsterCadAdapter.discovery,
+  'El Paso': elPasoCadAdapter.discovery,
   Bexar: {
     spatialSample: true, url: BEXAR_PARCEL_LAYER_URL, normalize: normalizeBexarFeature, id: 'PropID',
     fields: 'PropID,Acres,LglAcres,Situs', address: 'Situs', acres: 'Acres', fallbackAcres: 'LglAcres',
@@ -97,9 +100,9 @@ export function buildCountyDiscoveryUrl(criteria, center, limit = COUNTY_SAMPLE_
     predicates.push(source.address + " LIKE '%" + zip + "%'");
   }
   const qs = new URLSearchParams({
-    f: 'geojson', outFields: 'OBJECTID,' + source.fields,
+    f: 'geojson', outFields: (source.oid || 'OBJECTID') + ',' + source.fields,
     returnGeometry: 'true', outSR: '4326', where: predicates.join(' AND '),
-    orderByFields: 'OBJECTID', resultRecordCount: String(limit + 1), resultOffset: String(offset),
+    orderByFields: source.oid || 'OBJECTID', resultRecordCount: String(limit + 1), resultOffset: String(offset),
   });
   if (area || radiusMiles > 0) {
     const box = area || radiusEnvelope(center, radiusMiles);

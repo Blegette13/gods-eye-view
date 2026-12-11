@@ -1,4 +1,6 @@
-const LAND_SEARCH_PATTERN = /^(?:(bexar|travis|williamson|hays|dallas|harris)\s+)?(parcel|account|acct|owner)\s*:?[\s]+(.+)$/i;
+import { texasCounty } from '../config/texasCounties.js';
+
+const LAND_SEARCH_PATTERN = /^(?:([a-z][a-z .'-]*?)\s+)?(parcel|account|acct|owner)\s*:?[\s]+(.+)$/i;
 
 function clean(value) {
   return String(value ?? '').trim();
@@ -16,7 +18,8 @@ export function parseBdpLandSearch(value, selectedCounty = null) {
   const match = query.match(LAND_SEARCH_PATTERN);
   if (!match) return null;
 
-  const county = match[1] ? match[1][0].toUpperCase() + match[1].slice(1).toLowerCase() : selectedCounty;
+  const county = match[1] ? texasCounty(match[1])?.name : selectedCounty;
+  if (match[1] && !county) return null;
   const command = match[2].toLowerCase();
   const term = clean(match[3]);
   if (!term) return null;

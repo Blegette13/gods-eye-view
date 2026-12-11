@@ -1,4 +1,5 @@
-import { LAND_PURPOSES, PILOT_COUNTIES, SEARCH_RADII_MILES, normalizeLandCriteria } from '../acquisition/session.js';
+import { TEXAS_COUNTIES, hasParcelMap } from '../config/texasCounties.js';
+import { LAND_PURPOSES, SEARCH_RADII_MILES, normalizeLandCriteria } from '../acquisition/session.js';
 
 function field(labelText, input, hint = '') {
   const group = document.createElement('label');
@@ -47,7 +48,7 @@ export function showLandDiscoveryGate({ initialCriteria = null } = {}) {
   heading.textContent = 'Find land that fits your plan.';
   const description = document.createElement('p');
   description.id = 'ldos-welcome-description';
-  description.textContent = 'Choose a county to run a guided land search, or browse the map freely without selecting one. Guided results are preliminary and do not establish availability or development clearance.';
+  description.textContent = 'Choose a Texas county to find land or start a parcel from its appraisal record. You can also browse the map freely.';
 
   const form = document.createElement('form');
   form.className = 'ldos-welcome-form';
@@ -73,7 +74,7 @@ export function showLandDiscoveryGate({ initialCriteria = null } = {}) {
   chooseCounty.value = '';
   chooseCounty.textContent = 'Choose a Texas county';
   county.append(chooseCounty);
-  for (const item of PILOT_COUNTIES) {
+  for (const item of TEXAS_COUNTIES) {
     const option = document.createElement('option');
     option.value = item.name;
     option.textContent = `${item.name} County`;
@@ -122,10 +123,19 @@ export function showLandDiscoveryGate({ initialCriteria = null } = {}) {
     field('Minimum acres', min),
     field('Maximum acres', max),
   );
+  const countyField = field('Texas county', county, 'Choose a county to see its parcel sources.');
+  const coverage = countyField.children[countyField.children.length - 1];
+  const showCoverage = () => {
+    coverage.textContent = !county.value ? 'Choose a county to see its parcel sources.' : hasParcelMap(county.value)
+      ? 'Connected parcel map. Search by acreage or ZIP, or open the county appraisal record.'
+      : 'County-record access. Use the appraisal district to find the parcel, then add it to the acquisition board.';
+  };
+  county.addEventListener('change', showCoverage);
+  showCoverage();
   const locationRow = document.createElement('div');
   locationRow.className = 'ldos-criteria-grid';
   locationRow.append(
-    field('County · for guided discovery', county, 'Choose a county to search, or leave blank to explore the map freely.'),
+    countyField,
     field('Search radius', radius, '0 searches the chosen county; larger radii are measured from its Census internal point. Nearby counties may have no parcel feed.'),
   );
   form.append(locationRow, field('What do you need the land for?', purpose), row);

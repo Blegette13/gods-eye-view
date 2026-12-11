@@ -1,3 +1,5 @@
+import { appraisalDirectoryUrl, hasParcelMap } from '../config/texasCounties.js';
+import { mountCountyRecordBoundary } from './countyRecordBoundary.js';
 import * as Cesium from 'cesium';
 import {
   censusCountyUrl, countyForCriteria, countyPoint, countyEnvelope,
@@ -59,9 +61,11 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
   let freeRequest = null;
   let freeSequence = 0;
   let freeSnapshotPinned = false;
+  const recordBoundary = mountCountyRecordBoundary(viewer);
   const click = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
   click.setInputAction((movement) => {
     const hit = viewer.scene.pick(movement.position);
+    recordBoundary.onMapClick(hit?.id);
     const id = hit?.id?.id;
     if (typeof id !== 'string' || !id.startsWith('ldos-candidate:')) return;
     const key = id.slice('ldos-candidate:'.length);
@@ -162,6 +166,16 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
   const toggleLayers = () => setLayersOpen(document.body.dataset.landLayers !== 'open');
   layersButton.addEventListener('click', toggleLayers);
   browseLayersButton.addEventListener('click', toggleLayers);
+  const recordActions = document.createElement('div');
+  recordActions.className = 'ldos-record-actions';
+  const districtLink = document.createElement('a');
+  districtLink.target = '_blank'; districtLink.rel = 'noopener noreferrer';
+  const addRecord = document.createElement('button');
+  addRecord.type = 'button'; addRecord.textContent = 'Add from county record';
+  addRecord.addEventListener('click', () => window.dispatchEvent(new CustomEvent('land:county-record-entry', {
+    detail: { county: current?.county || freeCounty },
+  })));
+  recordActions.append(districtLink, addRecord);
   finderActions.append(enableParcels, layersButton);
   const labelButton = document.createElement('button');
   labelButton.type = 'button';
@@ -282,7 +296,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     }
   }
   finder.append(finderKicker, finderTitle, matchCount, matchDetails, finderHelp,
-    freeNotes, finderActions, labelsStatus, resultsHeading, freeFilters, results, moreButton);
+    freeNotes, recordActions, finderActions, labelsStatus, resultsHeading, freeFilters, results, moreButton);
   sidebar.append(finder, legend);
   document.body.append(sidebar);
 
@@ -422,6 +436,29 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     finder.hidden = !active;
     legend.hidden = !active;
     moreButton.hidden = !active || sourcePreview?.state !== 'sample' || !sourcePreview.moreAvailable;
+    const county = current?.county || freeCounty;
+    const recordOnly = Boolean(county && !hasParcelMap(county));
+    recordActions.hidden = !recordOnly && sourcePreview?.state !== 'error';
+    if (!recordActions.hidden) {
+      districtLink.href = appraisalDirectoryUrl(county);
+      districtLink.textContent = 'Find ' + county + ' County appraisal records ↗';
+    }
+    if (recordOnly) {
+      finder.hidden = false;
+      document.body.dataset.landBrowseResults = active ? 'closed' : 'open';
+      legend.hidden = !active;
+      finderKicker.textContent = 'COUNTY RECORDS';
+      finderTitle.textContent = county + ' County';
+      matchCount.textContent = 'County-record access';
+      matchDetails.textContent = 'Find a parcel in the appraisal district, then enter its ID and source to open its acquisition workspace.';
+      finderHelp.textContent = 'Automated parcel search is unavailable here. A supplied parcel boundary enables GIS checks.';
+      finderHelp.hidden = false;
+      enableParcels.hidden = freeNotes.hidden = freeFilters.hidden = moreButton.hidden = true;
+      labelButton.hidden = labelsStatus.hidden = !active;
+      resultsHeading.hidden = results.hidden = true;
+      return;
+    }
+    resultsHeading.hidden = results.hidden = false;
     if (!active) {
       // Free browsing never pretends that every parcel is for sale. The left
       // list appears only after a real GIS snapshot has been rendered.
@@ -833,7 +870,8 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
         status(
           neighborsUnavailable
             ? 'Source county line loaded; neighboring boundaries unavailable. Radius is a distance guide.'
-            : 'The outline and radius show the search geography. Select a parcel pin to open its county record.',
+            : supportsPreview ? 'The outline and radius show the search geography. Select a parcel pin to open its county record.'
+              : 'County reference boundary. Use the appraisal district to identify a property.',
           { withRadius: current.radiusMiles > 0, withNearby: neighbors.length > 0 },
         );
         if (current.radiusMiles === 0 && !openedDuringSearch) await viewer.flyTo(main, { duration: 1.5 });
@@ -864,6 +902,10 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       if (freeCounty) window.dispatchEvent(new CustomEvent('land:discovery-free-zoomed-out', {
         detail: { county: freeCounty },
       }));
+      if (!freeSnapshotPinned || (freeCounty && !hasParcelMap(freeCounty))) {
+        freeCounty = null;
+        delete document.body.dataset.landSearchCounty;
+      }
       if (!freeSnapshotPinned) {
         freeRows = null;
         freeCoverage = null;
@@ -885,12 +927,14 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       if (signal.aborted || destroyed || current || token !== freeSequence
           || !shouldDiscoverFreeParcels(cameraHeightMeters(viewer))) return;
       if (!county) {
+        delete document.body.dataset.landSearchCounty;
         freeRows = null;
         freeCounty = null;
         freeCoverage = null;
         updateFinder();
         return;
       }
+      document.body.dataset.landSearchCounty = county;
       if (county !== freeCounty) {
         freeRows = [];
         freeCoverage = { count: null, complete: false,
@@ -899,6 +943,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
         freeCounty = county;
         updateFinder();
       }
+      if (!hasParcelMap(county)) return;
       // Calls exactly the existing guarded DataLayerManager. The manager
       // refreshes the same enabled layer on each camera move, and the county
       // adapter enforces viewport bounds, source caps and 2.4km visibility.
@@ -982,6 +1027,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       if (typeof unlistenFreeCamera === 'function') unlistenFreeCamera();
       clearNavigationLabels();
       altimeter.destroy();
+      recordBoundary.destroy();
       window.removeEventListener('land:parcel-selected', rememberSelection);
       window.removeEventListener('land:parcel-selection-cleared', clearDetailMarkers);
       window.removeEventListener('land:parcel-dismissed', clearDetailMarkers);

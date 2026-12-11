@@ -1,5 +1,5 @@
 import { CENSUS_COUNTY_SOURCE, validateCountyFeatures } from './discoveryGeography.js';
-import { PILOT_COUNTIES } from '../acquisition/session.js';
+import { texasCounty } from '../config/texasCounties.js';
 
 /** The existing altimeter is ellipsoid-relative, not ground clearance. */
 export const FREE_BROWSE_PARCEL_HEIGHT_METERS = 2400;
@@ -32,7 +32,7 @@ export function countyFromFreeBrowseResponse(data) {
   // Border cases that return 2 counties are intentionally ambiguous.
   if (features.length !== 1) return null;
   const { GEOID } = features[0].properties;
-  return PILOT_COUNTIES.find((county) => county.fips === GEOID)?.name ?? null;
+  return texasCounty(GEOID)?.name ?? null;
 }
 
 /** List the actual identifiable GIS polygons from the current map snapshot.

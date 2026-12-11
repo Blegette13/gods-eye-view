@@ -50,7 +50,9 @@ test('county-prefixed commands route Travis and preserve Bexar defaults', () => 
   assert.deepEqual(parseBdpLandSearch('dallas owner: Smith LLC'), {
     kind: 'owner', value: 'Smith LLC', command: 'owner', county: 'Dallas',
   });
-  assert.equal(parseBdpLandSearch('Collin parcel: 123'), null);
+  assert.equal(parseBdpLandSearch('Collin parcel: 123').county, 'Collin');
+  assert.equal(parseBdpLandSearch('EL PASO account: E38099900100200').county, 'El Paso');
+  assert.equal(parseBdpLandSearch('Outside Texas parcel: 123'), null);
 });
 
 test('leaves ordinary God\'s Eye location searches untouched', () => {

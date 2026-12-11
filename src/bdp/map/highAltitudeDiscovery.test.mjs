@@ -24,13 +24,13 @@ test('high-altitude source query is independent of camera and has bounded server
   assert.equal(url.searchParams.get('geometryType'), 'esriGeometryEnvelope');
   assert.equal(url.searchParams.get('inSR'), '4326');
   assert.ok(url.searchParams.get('geometry').split(',').length === 4);
-  assert.deepEqual([...HIGH_ALTITUDE_DISCOVERY_COUNTIES].sort(), ['Bexar', 'Dallas', 'Harris', 'Hays', 'Travis', 'Williamson']);
+  assert.deepEqual([...HIGH_ALTITUDE_DISCOVERY_COUNTIES].sort(), ['Bexar', 'Brewster', 'Dallas', 'El Paso', 'Harris', 'Hays', 'Travis', 'Williamson']);
   assert.throws(() => buildTravisDiscoveryUrl(criteria, center, 1000));
   assert.throws(() => buildTravisDiscoveryUrl(criteria, null));
 });
 
 test('invalid county and malformed source do not become fabricated matches', async () => {
-  const unsupported = await fetchHighAltitudeDiscovery({ criteria: { county: 'El Paso', acresMin: 10 } });
+  const unsupported = await fetchHighAltitudeDiscovery({ criteria: { county: 'Presidio', acresMin: 10 } });
   assert.equal(unsupported.state, 'unsupported');
   assert.equal(unsupported.results.length, 0);
   await assert.rejects(fetchHighAltitudeDiscovery({

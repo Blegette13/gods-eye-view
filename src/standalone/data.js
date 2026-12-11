@@ -20,6 +20,10 @@ import travisParcelLayer from '../bdp/parcels/travisParcelLayer.js';
 import williamsonParcelLayer from '../bdp/parcels/williamsonParcelLayer.js';
 import haysParcelLayer from '../bdp/parcels/haysParcelLayer.js';
 import dallasParcelLayer from '../bdp/parcels/dallasParcelLayer.js';
+import {
+  brewsterParcelLayer,
+  elPasoParcelLayer,
+} from '../bdp/parcels/districtParcelLayers.js';
 import harrisParcelLayer from '../bdp/parcels/harrisParcelLayer.js';
 import femaFloodLayer from '../bdp/overlays/femaFloodLayer.js';
 import rrcEnergyLayer from '../bdp/overlays/rrcEnergyLayer.js';
@@ -42,6 +46,8 @@ const BDP_SCREEN_LAYER_IDS = Object.freeze([
   'bdp-hays-parcels',
   'bdp-dallas-parcels',
   'bdp-harris-parcels',
+  'bdp-el-paso-parcels',
+  'bdp-brewster-parcels',
   'bdp-fema-flood',
   'bdp-rrc-energy',
   'bdp-nwi-wetlands',
@@ -96,6 +102,8 @@ export function createStandaloneData({
   dataManager.register(haysParcelLayer);
   dataManager.register(dallasParcelLayer);
   dataManager.register(harrisParcelLayer);
+  dataManager.register(elPasoParcelLayer);
+  dataManager.register(brewsterParcelLayer);
   dataManager.register(femaFloodLayer);
   dataManager.register(rrcEnergyLayer);
   dataManager.register(nwiWetlandsLayer);
@@ -130,6 +138,8 @@ export function createStandaloneData({
     Hays: 'bdp-hays-parcels',
     Dallas: 'bdp-dallas-parcels',
     Harris: 'bdp-harris-parcels',
+    'El Paso': elPasoParcelLayer.id,
+    Brewster: brewsterParcelLayer.id,
   });
   let guidedActivation = null;
   const enableGuidedCounty = async (event) => {
@@ -216,6 +226,8 @@ export function createStandaloneData({
     Hays: haysParcelLayer,
     Dallas: dallasParcelLayer,
     Harris: harrisParcelLayer,
+    'El Paso': elPasoParcelLayer,
+    Brewster: brewsterParcelLayer,
   };
   let parcelSearchController = null;
   const clearCountyLookup = () => {
@@ -232,7 +244,34 @@ export function createStandaloneData({
     const { signal } = parcelSearchController;
     const county = command.county || 'Bexar';
     const layer = countyLayers[county];
-    if (!layer) return;
+    if (!layer) {
+      await Promise.resolve();
+      if (signal.aborted) return;
+      parcelSearchController = null;
+      window.dispatchEvent(new CustomEvent('land:parcel-clear'));
+      window.dispatchEvent(
+        new CustomEvent('bdp:land-search-result', {
+          detail: {
+            ok: false,
+            kind: command.kind,
+            county,
+            query: command.value,
+            message:
+              county +
+              ' County uses appraisal-district records. Open the district directory or add a county record to the board.',
+          },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent('land:county-record-entry', {
+          detail: {
+            county,
+            parcelId: command.kind === 'parcel' ? command.value : '',
+          },
+        }),
+      );
+      return;
+    }
     const layerId = layer.id;
     if (command.kind === 'owner') {
       for (const other of Object.values(countyLayers)) other.hideCard();

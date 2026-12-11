@@ -29,6 +29,8 @@ export const BDP_LAYER_STATE_REGISTRY = Object.freeze([
     token: '7',
     disposition: 'enabled-only',
   }),
+  Object.freeze({ id: 'bdp-el-paso-parcels', token: '8', disposition: 'enabled-only' }),
+  Object.freeze({ id: 'bdp-brewster-parcels', token: '9', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'bdp-fema-flood',
     token: 'h',

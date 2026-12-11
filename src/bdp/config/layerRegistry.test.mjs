@@ -12,7 +12,7 @@ test('BDP layer registry adds land-intelligence layers with unique identities', 
 
   const registry = extendLayerStateRegistry(upstream);
 
-  assert.equal(registry.length, 18);
+  assert.equal(registry.length, 20);
   assert.deepEqual(registry[0], upstream[0]);
   assert.equal(registry[1].id, 'bdp-bexar-parcels');
   assert.equal(registry[1].token, 'p');
@@ -26,12 +26,12 @@ test('BDP layer registry adds land-intelligence layers with unique identities', 
   assert.equal(registry[5].token, '6');
   assert.equal(registry[6].id, 'bdp-harris-parcels');
   assert.equal(registry[6].token, '7');
-  const expected = ['bdp-fema-flood','bdp-rrc-energy','bdp-nwi-wetlands','bdp-ssurgo-soils','bdp-epa-cleanups','bdp-txdot-traffic','bdp-utilities-infrastructure','bdp-tceq-water-rights','bdp-tceq-msw','bdp-thc-cemeteries','bdp-san-antonio-entitlement'];
+  const expected = ['bdp-el-paso-parcels','bdp-brewster-parcels','bdp-fema-flood','bdp-rrc-energy','bdp-nwi-wetlands','bdp-ssurgo-soils','bdp-epa-cleanups','bdp-txdot-traffic','bdp-utilities-infrastructure','bdp-tceq-water-rights','bdp-tceq-msw','bdp-thc-cemeteries','bdp-san-antonio-entitlement'];
   assert.deepEqual(registry.slice(7).map((entry) => entry.id), expected);
   assert.ok(BDP_LAYER_STATE_REGISTRY.every((entry) => entry.disposition === 'enabled-only'));
-  assert.equal(BDP_LAYER_STATE_REGISTRY.length, 17);
-  assert.equal(new Set(BDP_LAYER_STATE_REGISTRY.map((entry) => entry.id)).size, 17);
-  assert.equal(new Set(BDP_LAYER_STATE_REGISTRY.map((entry) => entry.token)).size, 17);
+  assert.equal(BDP_LAYER_STATE_REGISTRY.length, 19);
+  assert.equal(new Set(BDP_LAYER_STATE_REGISTRY.map((entry) => entry.id)).size, 19);
+  assert.equal(new Set(BDP_LAYER_STATE_REGISTRY.map((entry) => entry.token)).size, 19);
 });
 
 test('BDP extension does not mutate the upstream registry', () => {

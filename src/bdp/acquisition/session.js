@@ -1,3 +1,5 @@
+import { hasParcelMap, texasCounty } from '../config/texasCounties.js';
+import { countyRecordSnapshot } from './countyRecord.js';
 import { validateSection, validAmount } from './casework.js';
 
 // Keep the two stored deal phases compatible with existing personal and project records.
@@ -5,8 +7,7 @@ export const ACQUISITION_STAGES = Object.freeze([
   'Identified', 'Screening', 'Due Diligence',
   'Negotiation', 'Under Contract', 'Acquired',
 ]);
-// Pilot coverage: public county selection is limited to adapters that exist.
-// Never imply that neighboring counties with no adapter have parcel coverage.
+// These six counties belong to the controlled account pilot. Public map coverage is tracked independently.
 export const PILOT_COUNTIES = Object.freeze([
   Object.freeze({ name: 'Bexar', fips: '48029' }),
   Object.freeze({ name: 'Travis', fips: '48453' }),
@@ -36,8 +37,8 @@ function optionalNonnegative(value, label) {
 }
 
 export function normalizeLandCriteria(input = {}) {
-  const county = String(input.county || '').trim();
-  if (!PILOT_COUNTIES.some((entry) => entry.name === county)) {
+  const county = texasCounty(input.county)?.name;
+  if (!county) {
     throw new Error('Select a supported Texas county to begin.');
   }
   const radiusMiles = input.radiusMiles === undefined || input.radiusMiles === ''
@@ -59,7 +60,6 @@ export function normalizeLandCriteria(input = {}) {
     county, radiusMiles, purpose, zip, budgetMax, acresMin, acresMax,
   });
 }
-const COUNTIES = new Set(PILOT_COUNTIES.map(({ name }) => name));
 function safeText(input, max = 220) {
   return typeof input === 'string' ? input.slice(0, max).trim() : '';
 }
@@ -72,7 +72,7 @@ export function memberBoardParcelPath(parcel) {
 }
 
 export function acquisitionSnapshot(parcel) {
-  if (!parcel || !COUNTIES.has(parcel.county)) return null;
+  if (!parcel || !hasParcelMap(parcel.county) || (parcel.countyFips && texasCounty(parcel.county)?.fips !== parcel.countyFips)) return null;
   const parcelId = safeText(parcel.parcelId, 100);
   if (!parcelId) return null;
   const countyFips = safeText(parcel.countyFips, 8);
@@ -116,8 +116,17 @@ export function createAcquisitionSession(storage = null) {
   }
   try {
     const copy = JSON.parse(storage?.getItem(storageKey) || 'null');
-    for (const row of copy?.entries || []) {
-      if (!COUNTIES.has(row.county) || !row.parcelId || row.key !== row.county + ':' + row.parcelId || !ACQUISITION_STAGES.includes(row.stage)) continue;
+    for (const stored of copy?.entries || []) {
+      let row = stored;
+      if (row?.countyRecord) {
+        try {
+          const record = countyRecordSnapshot({ county: row.county, parcelId: row.parcelId, address: row.address,
+            acres: row.acresReported, ...row.countyRecord });
+          if (row.countyFips !== record.countyFips || row.key !== record.key) continue;
+          row = { ...record, stage: row.stage, work: row.work, notes: row.notes };
+        } catch { continue; }
+      }
+      if (!row || (!row.countyRecord && !hasParcelMap(row.county)) || !row.parcelId || row.key !== row.county + ':' + row.parcelId || !ACQUISITION_STAGES.includes(row.stage)) continue;
       const work = {};
       for (const [section, value] of Object.entries(row.work || {})) {
         try { validateSection(section, value); work[section] = value; } catch { /* Skip an incompatible section. */ }
@@ -138,8 +147,25 @@ export function createAcquisitionSession(storage = null) {
     add(parcel) {
       const entry = acquisitionSnapshot(parcel);
       if (!entry) return null;
-      if (!entries.has(entry.key)) { entries.set(entry.key, entry); store(); }
+      const previous = entries.get(entry.key);
+      if (!previous || previous.countyRecord) {
+        // A later district map lookup can supply authoritative identity and geometry without losing board work.
+        entries.set(entry.key, previous ? Object.freeze({
+          ...entry, stage: previous.stage, work: previous.work, notes: previous.notes,
+          originalCountyRecord: previous.countyRecord,
+        }) : entry);
+        store();
+      }
       return entries.get(entry.key);
+    },
+    saveCountyRecord(input, editingKey = null) {
+      const record = countyRecordSnapshot(input);
+      const old = entries.get(record.key);
+      if (editingKey && (editingKey !== record.key || !old?.countyRecord)) throw Error('Reopen the county record before editing it.');
+      if (old && !editingKey) return old;
+      entries.set(record.key, Object.freeze({ ...old, ...record, stage: old?.stage || record.stage }));
+      store();
+      return entries.get(record.key);
     },
     move(key, stage) { return ACQUISITION_STAGES.includes(stage) && update(key, { stage }); },
     saveWork(key, section, value) {
