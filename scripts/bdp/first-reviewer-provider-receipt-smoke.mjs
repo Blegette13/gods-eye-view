@@ -207,7 +207,7 @@ function dockerProof(mode, publicReplies) {
   if (build.error) throw build.error;
   const image = build.stdout.trim();
   if (build.status !== 0 || !/^sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Disposable proof image build failed');
-  const mounts = ['package.json','node_modules','server','scripts/bdp','src/bdp/acquisition/session.js'].flatMap(path =>
+  const mounts = ['package.json','node_modules','server','scripts/bdp','src/bdp'].flatMap(path =>
     ['--mount', 'type=bind,source=' + join(root, path) + ',target=/app/' + path + ',readonly']);
   const entryArgs = mode
     ? ['--disposable-only','--native','/usr/local/bin/fixture-auth','/opt/fixture-auth/migrations',
@@ -228,7 +228,7 @@ export async function runFirstReviewerProviderProof(args) {
   const savedParcels = (projectBoards || mode === '--pilot-saved-parcels') ? await import('./pilot-saved-parcels-scenario.mjs') : null;
   const bexar = (savedParcels || mode === '--bexar-live-lookup') ? await import('./pilot-bexar-live-scenario.mjs') : null;
   if (base.length === 1 && base[0] === '--disposable-only') {
-    const replies = bexar && await bexar.capturePublicReplies();
+    const replies = bexar && await bexar.capturePublicReplies(Boolean(projectBoards));
     if (replies) console.log('Public source verified: San Antonio City Hall matched by BCAD property ID and street address.');
     return dockerProof(mode, replies);
   }
@@ -244,7 +244,7 @@ export async function runFirstReviewerProviderProof(args) {
   const activation = (workspace || mode === '--pilot-activation') ? await import('./pilot-activation-scenario.mjs') : null;
   const delivery = (activation || mode === '--invitation-delivery') ? await import('./invitation-delivery-scenario.mjs') : null;
   const pilot = (delivery || mode === '--pilot-invitations') ? await import('./pilot-invitation-scenario.mjs') : null;
-  const publicFetch = bexar && (stdin ? await bexar.readPublicReplies(process.stdin) : fetch);
+  const publicFetch = bexar && (stdin ? await bexar.readPublicReplies(process.stdin,Boolean(projectBoards)) : fetch);
   await runDisposableCustodianProvider([base[0], base[2], base[3]], context =>
     exerciseReceipts(context, { enrollment, pilot, delivery, activation, workspace, countyAccess, parcelLookup,
       bexar: bexar && { ...bexar, publicFetch }, savedParcels, projectBoards }));

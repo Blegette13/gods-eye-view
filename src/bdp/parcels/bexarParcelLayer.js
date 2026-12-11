@@ -3,6 +3,7 @@ import bexarCadAdapter from '../cad/bexarAdapter.js';
 import { createBdpPropertyCard } from '../ui/propertyCard.js';
 import { parcelGeoJsonWithBoundaries } from './parcelGeojson.js';
 import { styleSelectedParcelEntities, recommendedParcelFocusRange } from './parcelSelectionStyle.js';
+import { beginParcelView, endParcelView, ownsParcelView } from '../map/parcelReturnView.js';
 import { shouldDiscoverFreeParcels } from '../map/freeBrowseParcels.js';
 import { createProgressiveParcelCache } from './progressiveParcelCache.js';
 import { createParcelDiscoveryMetrics } from '../map/parcelDiscoveryMetrics.js';
@@ -96,8 +97,18 @@ export function createCountyParcelLayer({
   function showSelectedParcel(parcel) {
     selectedParcelId = parcel?.id || null;
     refreshParcelSelection();
-    if (parcel) propertyCard?.show(parcel);
+    if (parcel) {
+      propertyCard?.show(parcel);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('land:parcel-selected', {
+        detail: { county: parcel.county, parcelId: parcel.parcelId },
+      }));
+    }
     else propertyCard?.hide();
+  }
+  function dismissSelection() {
+    if (!viewer || !ownsParcelView(viewer, layer)) return false;
+    propertyCard.hide({ restore: true });
+    return true;
   }
   function assertActive(signal) {
     if (signal?.aborted || !enabled || !viewer) throw new DOMException('Parcel request cancelled', 'AbortError');
@@ -197,6 +208,7 @@ export function createCountyParcelLayer({
         return null;
       }
 
+      beginParcelView(viewer, layer);
       await focusSnapshot([parcel], {
         signal, selectedParcel: parcel,
         cameraRangeMultiplier: Number.isFinite(cameraRangeMultiplier)
@@ -271,7 +283,12 @@ export function createCountyParcelLayer({
     init(targetViewer) {
       viewer = targetViewer;
       propertyCard = propertyCardFactory({
-        onHide: () => {
+        onHide: ({ restore = false } = {}) => {
+          const active = ownsParcelView(viewer, layer);
+          endParcelView(viewer, layer, restore);
+          if (active && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(restore ? 'land:parcel-dismissed' : 'land:parcel-selection-cleared'));
+          }
           selectedParcelId = null;
           refreshParcelSelection();
         },
@@ -283,7 +300,15 @@ export function createCountyParcelLayer({
         const entity = picked?.id;
         const id = propertyValue(entity, 'bdpParcelId') || entity?.id;
         const parcel = parcelById.get(String(id));
-        if (parcel) showSelectedParcel(parcel);
+        if (parcel) {
+          if (selectedParcelId === parcel.id && ownsParcelView(viewer, layer)) dismissSelection();
+          else {
+            beginParcelView(viewer, layer);
+            showSelectedParcel(parcel);
+          }
+        } else if (!propertyValue(entity, 'bdpParcelId') && !String(entity?.id).startsWith('ldos-candidate:')) {
+          dismissSelection();
+        }
       }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
     },
 
@@ -306,6 +331,7 @@ export function createCountyParcelLayer({
 
     focusParcel,
     focusOwner,
+    dismissSelection,
     hideCard() {
       selectedParcelId = null;
       refreshParcelSelection();
@@ -497,6 +523,7 @@ export function createCountyParcelLayer({
     },
 
     destroy() {
+      if (viewer) endParcelView(viewer, layer);
       selectedParcelId = null;
       focusedLookupToken = null;
       requestController?.abort();

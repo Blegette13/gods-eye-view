@@ -1,6 +1,9 @@
 import {
-  ACQUISITION_STAGES, createAcquisitionSession, reviewLandCriteria,
+  createAcquisitionSession, reviewLandCriteria,
 } from '../acquisition/session.js';
+import { BOARD_PHASES, boardPhase, caseMetrics, DILIGENCE } from '../acquisition/casework.js';
+import { parcelWorkbook, packetPanel, usd } from '../acquisition/workbook.js';
+import { fetchBdpParcelIntelligence } from '../intelligence/client.js';
 import { showLandDiscoveryGate } from './discoveryGate.js';
 import { ratePreferenceEvidence } from '../acquisition/preferenceRating.js';
 
@@ -43,11 +46,14 @@ function formatCriteria(criteria) {
  * remains mounted for returning to Map Explorer, but its UI is hidden and
  * cannot receive pointer events while the acquisition screen is active.
  *
- * Not a CRM or a security boundary: auth + Postgres RLS-backed saves belong
- * to a later backend milestone. No localStorage persistence or account claims.
+ * The map preview belongs to one browser tab. Signed-in projects use their own service.
  */
 export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange = null, pilotInvitationsEnabled = false } = {}) {
-  const acquisitions = createAcquisitionSession();
+  let storage = null;
+  try { if (!pilotInvitationsEnabled) storage = window.sessionStorage; } catch { /* Storage can be disabled. */ }
+  const acquisitions = createAcquisitionSession(storage);
+  const sourceParcels = new Map();
+  let openedKey = null;
   let criteria = initialCriteria;
   let current = 'map';
   const localBoardName = pilotInvitationsEnabled ? 'Map shortlist' : 'Acquisition board';
@@ -88,20 +94,25 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   headingBlock.append(
     make('p', 'ldos-board-eyebrow', 'ACQUISITIONS · TEXAS PILOT'),
     make('h1', '', localBoardName),
-    make('p', 'ldos-board-lede', 'Move shortlisted parcels through your acquisition process. Records remain preliminary until independently verified.'),
+    make('p', 'ldos-board-lede', 'Screen a property, document diligence and price the deal. Group parcels into a packet to review the combined cost.'),
   );
   if (pilotInvitationsEnabled) {
     headingBlock.append(pilotLink('Pilot invitations', '/pilot/invitations', 'ldos-board-invitations'));
   }
   header.append(headingBlock, button('Back to map →', 'ldos-board-back', () => open('map')));
-  const sessionNotice = make('p', 'ldos-board-session-notice',
-    'SESSION PREVIEW — Your shortlist and preferences are not stored in an account. They will be lost on reload or closing this tab. No property is approved, market-listed, or cleared for development by this board.');
+  const sessionNotice = make('p', 'ldos-board-session-notice');
+  const workArea = make('section', 'ldos-board-workarea');
+  const packetArea = make('section', 'ldos-board-packetarea');
+  const boardStatus = make('p', 'ldos-board-status');
+  boardStatus.setAttribute('role','status');
   const criteriaBlock = make('section', 'ldos-board-criteria');
   const lanes = make('div', 'ldos-board-lanes');
   lanes.setAttribute('aria-label', 'Acquisition pipeline stages');
-  board.append(header, sessionNotice, criteriaBlock, lanes);
+  board.append(header, sessionNotice, boardStatus, workArea, criteriaBlock, packetArea, lanes);
 
-  function open(view) {
+  function open(view, { focusParcel = false } = {}) {
+    if (current === 'acquisitions' && view === 'map' && !focusParcel)
+      window.dispatchEvent(new CustomEvent('land:parcel-clear'));
     current = view === 'acquisitions' ? 'acquisitions' : 'map';
     document.body.dataset.landView = current;
     board.hidden = current !== 'acquisitions';
@@ -117,8 +128,44 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
     }
   }
 
+  async function screenParcel(entry) {
+    let parcel = sourceParcels.get(entry.key);
+    if (!parcel?.property?.geometry) {
+      const adapters = import.meta.glob('../cad/*Adapter.js');
+      const load = adapters['../cad/' + entry.county.toLowerCase() + 'Adapter.js'];
+      if (!load) throw Error('County source unavailable');
+      parcel = await (await load()).default.fetchParcel(entry.parcelId);
+    }
+    if (!parcel || parcel.parcelId !== entry.parcelId || parcel.county !== entry.county) throw Error('Parcel source changed');
+    return fetchBdpParcelIntelligence(parcel);
+  }
+  function openWorkbook(entry) {
+    openedKey = entry.key;
+    workArea.replaceChildren();
+    const back = button('← Back to acquisition board', 'ldos-board-link', () => {
+      openedKey = null; renderBoard();
+    });
+    const findings = reviewLandCriteria(criteria, entry).map(({field,status}) => [field,
+      status === 'reported-match' ? 'Source indicates match' : status === 'reported-outside' ? 'Source indicates outside' : 'Unknown']);
+    workArea.append(back, make('h2', '', entry.address), make('p', '', entry.county + ' County · Parcel ' + entry.parcelId),
+      parcelWorkbook({entry, criteria, findings, getScreening: () => screenParcel(entry),
+        save(section,value) { const ok = acquisitions.saveWork(entry.key,section,value); renderBoard(); return ok; },
+        addNote(note) { const ok = acquisitions.addNote(entry.key,note); renderBoard(); return ok; },
+        readNotes: () => ({ notes: acquisitions.all().find(e => e.key === entry.key)?.notes || [], next: null }),
+      }));
+    renderBoard(); board.scrollTop = 0; back.focus?.();
+  }
   function renderBoard() {
     const entries = acquisitions.all();
+    workArea.hidden = openedKey === null;
+    criteriaBlock.hidden = packetArea.hidden = lanes.hidden = !workArea.hidden;
+    sessionNotice.textContent = acquisitions.survivesReload()
+      ? 'Private tab preview. Parcels, notes and packets survive a refresh in this tab. Closing the tab ends this workspace.'
+      : 'Private session preview. Parcels, notes and packets are held in memory until this tab reloads or closes.';
+    packetArea.replaceChildren(packetPanel({ entries, packets: acquisitions.packets(), purchaseBudget: criteria?.budgetMax,
+      save(input) { acquisitions.savePacket(input); boardStatus.textContent = 'Packet saved.'; renderBoard(); },
+      dissolve(packet) { acquisitions.dissolvePacket(packet.id); boardStatus.textContent = 'Packet dissolved.'; renderBoard(); },
+    }));
     boardButton.textContent = `${localBoardName} · ${entries.length}`;
     browseButton.hidden = criteria === null;
     criteriaBlock.replaceChildren();
@@ -136,13 +183,13 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
     criteriaBlock.append(top, tags, help);
 
     lanes.replaceChildren();
-    for (const stage of ACQUISITION_STAGES) {
-      const items = entries.filter((entry) => entry.stage === stage);
+    for (const [stage, purpose] of BOARD_PHASES) {
+      const items = entries.filter((entry) => boardPhase(entry.stage) === stage);
       const lane = make('section', 'ldos-board-lane');
       lane.setAttribute('aria-label', stage);
       const laneHeader = make('div', 'ldos-board-lane-title');
       laneHeader.append(make('h2', '', stage), make('span', 'ldos-stage-count', items.length));
-      lane.append(laneHeader);
+      lane.append(laneHeader, make('p','ldos-stage-purpose',purpose));
       if (items.length === 0) {
         lane.append(make('p', 'ldos-board-lane-empty', 'No parcels in this stage.'));
       }
@@ -168,7 +215,22 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
             : 'No profile criteria to compare'),
           make('small', '', 'Use-specific suitability and purchase value are NOT SCORED. Verify zoning, allowed business use, price and site constraints.'),
         );
-        card.append(rating);
+        const review = button('Open parcel workspace', 'ldos-board-work-button', () => openWorkbook(entry));
+        if (entry.work || entry.notes?.length) {
+          const work = entry.work || {}, summary = make('div','ldos-card-work-summary');
+          if (work.sale?.status) summary.append(make('p','',work.sale.status + (work.sale.askingPrice ? ' · ' + usd(Number(work.sale.askingPrice)) : '')));
+          const tasks = DILIGENCE.map(task => ({...task, ...work['task-' + task.id]}));
+          const reviewed = tasks.filter(t => t.status === 'Reviewed').length;
+          if (stage === 'Due Diligence' || reviewed) summary.append(make('p','',reviewed + ' of ' + tasks.length + ' diligence checks reviewed'));
+          const next = tasks.filter(t => t.due && t.status !== 'Reviewed').sort((a,b) => a.due.localeCompare(b.due))[0];
+          if (next) summary.append(make('p','','Next follow-up · ' + next.due + ' · ' + next.label));
+          if (work.costs) summary.append(make('p','','Total acquisition cost · ' + usd(caseMetrics(entry).total)));
+          if (work.terms?.closing) summary.append(make('p','','Target closing · ' + work.terms.closing));
+          if (entry.notes?.length) summary.append(make('p','','Latest note · ' + entry.notes[0].text));
+          card.append(summary);
+        }
+        card.append(review, rating);
+        if (stage === 'Deal') card.append(make('p', '', 'Deal phase · ' + entry.stage));
         const findings = reviewLandCriteria(criteria, entry);
         if (findings.length) {
           const matches = make('div', 'ldos-acquisition-findings');
@@ -188,15 +250,16 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
         stageLabel.append(make('span', '', 'Pipeline stage'));
         const select = document.createElement('select');
         select.setAttribute('aria-label', `Pipeline stage for ${entry.address}`);
-        for (const optionName of ACQUISITION_STAGES) {
+        for (const [optionName] of BOARD_PHASES) {
           const option = make('option', '', optionName);
           option.value = optionName;
-          option.selected = optionName === entry.stage;
+          option.selected = optionName === boardPhase(entry.stage);
           select.append(option);
         }
         select.addEventListener('change', () => {
-          acquisitions.move(entry.key, select.value);
-          renderBoard();
+          acquisitions.move(entry.key, select.value === 'Deal' ? 'Negotiation' : select.value);
+          if (select.value === 'Deal') openWorkbook(acquisitions.all().find(row => row.key === entry.key));
+          else renderBoard();
         });
         stageLabel.append(select);
         const actions = make('div', 'ldos-board-card-actions');
@@ -204,7 +267,7 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
           actions.append(pilotLink('Review in my signed-in board', entry.memberBoardPath, 'ldos-board-link'));
         actions.append(
           button('View on map', 'ldos-board-link', () => {
-            open('map');
+            open('map', { focusParcel: true });
             const input = document.getElementById('location-search');
             if (input) input.value = `${entry.county} parcel: ${entry.parcelId}`;
             window.dispatchEvent(new CustomEvent('bdp:land-search', {
@@ -212,7 +275,8 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
             }));
           }),
           button('Remove', 'ldos-board-remove', () => {
-            acquisitions.remove(entry.key);
+            if (!acquisitions.remove(entry.key)) boardStatus.textContent = 'This parcel belongs to a packet. Edit or dissolve the packet first.';
+            else { sourceParcels.delete(entry.key); boardStatus.textContent = 'Parcel removed.'; }
             renderBoard();
           }),
         );
@@ -226,6 +290,8 @@ export function mountLandWorkspaces({ initialCriteria = null, onCriteriaChange =
   const onSave = (event) => {
     const added = acquisitions.add(event?.detail?.parcel);
     if (!added) return;
+    sourceParcels.set(added.key, event.detail.parcel);
+    openedKey = null; boardStatus.textContent = '';
     renderBoard();
     open('acquisitions');
   };

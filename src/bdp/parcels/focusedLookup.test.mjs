@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { beginParcelView, endParcelView, ownsParcelView } from '../map/parcelReturnView.js';
 import { createParcelDiscoveryMetrics } from '../map/parcelDiscoveryMetrics.js';
 
 // Exercise the actual shared county layer lifecycle without starting Cesium,
@@ -56,6 +57,7 @@ function layerFixture({ freeBrowsing = false } = {}) {
   };
   const context = {
     Cesium: fakeCesium,
+    beginParcelView, endParcelView, ownsParcelView,
     shouldDiscoverFreeParcels: (meters) => Number.isFinite(meters)
       && meters >= 0 && meters <= 2400,
     createParcelDiscoveryMetrics,

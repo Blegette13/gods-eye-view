@@ -909,13 +909,13 @@ export function createBdpPropertyCard({
   document.body.appendChild(root);
   let renderToken = 0;
 
-  function hide() {
+  function hide({ restore = false } = {}) {
     renderToken += 1;
     root.style.display = 'none';
     root.replaceChildren();
     // Give the owner of the map selection a chance to clear its highlight,
     // including when the customer clicks the card's own close button.
-    onHide?.();
+    onHide?.({ restore });
   }
 
   function show(parcel) {
@@ -1121,7 +1121,7 @@ export function createBdpPropertyCard({
         : 'Collapse property intelligence');
       collapse.title = collapse.getAttribute('aria-label');
     });
-    close.addEventListener('click', hide);
+    close.addEventListener('click', () => hide({ restore: true }));
 
     root.append(header, body);
     root.style.display = 'block';

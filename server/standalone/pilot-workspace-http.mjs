@@ -40,7 +40,7 @@ const parcelOperations = new Set([
   'removeParcel',
 ]);
 for (const [command, fields] of Object.entries(projectCommands)) {
-  routes.set('/api/pilot/workspace/projects/' + command, ['POST', 'projectBoards', fields, 9500, command]);
+  routes.set('/api/pilot/workspace/projects/' + command, ['POST', 'projectBoards', fields, command === 'work' ? 65536 : 9500, command]);
 }
 
 export async function readPilotBody(req, fields, maxBytes = 256) {
@@ -49,7 +49,7 @@ export async function readPilotBody(req, fields, maxBytes = 256) {
   if (!fields.length) return !length || length === '0' ? {} : null;
   if (
     !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') ||
-    !/^[1-9]\d{0,3}$/.test(length || '') ||
+    !/^[1-9]\d{0,4}$/.test(length || '') ||
     Number(length) > maxBytes
   )
     return null;

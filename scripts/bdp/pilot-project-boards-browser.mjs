@@ -139,6 +139,17 @@ export async function exerciseBrowser({ origin, cookies, people, executablePath 
     await see(teammate, '#project-view-title', 'Military Plaza feasibility');
     await openEditor(teammate, 'Parcel activity');
     await see(teammate, '#project-cards', 'Decision recorded');
+    await openEditor(teammate, 'Open parcel workspace');
+    await teammate.locator('.acq-tabs button::-p-text(Notes)').click();
+    await teammate.locator('.acq-workbook [name=note]').fill('Owner will review our revised price.');
+    await teammate.locator('.acq-workbook button::-p-text(Save note)').click();
+    await see(teammate, '#project-message', 'Comment added to parcel activity.');
+    await see(teammate, '.acq-notes', 'Owner will review our revised price.');
+    await analyst.bringToFront();
+    await analyst.locator('#project-refresh').click();
+    await openEditor(analyst,'Open parcel workspace');
+    await analyst.locator('.acq-tabs button::-p-text(Notes)').click();
+    await see(analyst,'.acq-notes','Owner will review our revised price.');
     const outsider = await open(3);
     await see(outsider, '#project-select', 'Independent project');
     assert.ok(!(await outsider.$eval('#project-panel', (el) => el.innerText)).includes('Military Plaza'));

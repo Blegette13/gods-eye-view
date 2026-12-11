@@ -5,6 +5,7 @@ import { showLandDiscoveryGate } from './bdp/ui/discoveryGate.js';
 import { mountLandWorkspaces } from './bdp/ui/acquisitionWorkspace.js';
 import { createDiscoveryMap } from './bdp/map/discoveryMap.js';
 import './bdp/ui/discoveryWorkspace.css';
+import './bdp/acquisition/workbook.css';
 
 applyBdpGodsEyeUi();
 
@@ -36,7 +37,8 @@ showLandDiscoveryGate()
       mapDiscovery = createDiscoveryMap({
         viewer: components.scene.viewer,
         initialCriteria: currentCriteria,
-        onGuidedNavigation: () => components.controls.styleManager.beginLocationNavigation(),
+        onGuidedNavigation: () =>
+          components.controls.styleManager.beginLocationNavigation(),
       });
       return components;
     });

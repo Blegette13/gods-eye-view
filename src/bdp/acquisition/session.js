@@ -1,11 +1,6 @@
-/**
- * Phase 2 onboarding and session-only acquisitions model.
- *
- * IMPORTANT: This is an interface prototype, not a customer account or
- * persistent CRM. Records and buyer criteria live in memory until tab reload.
- * Never equate an asking budget with verified pricing or a planned land use
- * with confirmed zoning/entitlements.
- */
+import { validateSection, validAmount } from './casework.js';
+
+// Keep the two stored deal phases compatible with existing personal and project records.
 export const ACQUISITION_STAGES = Object.freeze([
   'Identified', 'Screening', 'Due Diligence',
   'Negotiation', 'Under Contract', 'Acquired',
@@ -82,7 +77,7 @@ export function acquisitionSnapshot(parcel) {
   if (!parcelId) return null;
   const countyFips = safeText(parcel.countyFips, 8);
   // County + external parcel ID are the durable logical identity for a
-  // future server-side account model, but this object is NOT persisted.
+  // saved parcels, packet membership and work records.
   const key = `${parcel.county}:${parcelId}`;
   const acreage = parcel.property?.acres;
   const memberBoardPath = memberBoardParcelPath(parcel);
@@ -101,33 +96,79 @@ export function acquisitionSnapshot(parcel) {
   });
 }
 
-/**
- * All mutations return new immutable snapshots. No localStorage, cookies,
- * outbound API calls, or implied multi-user authentication.
- */
-export function createAcquisitionSession() {
-  const entries = new Map();
+const storageKey = 'ldos.acquisition.tab.v1';
+export function createAcquisitionSession(storage = null) {
+  const entries = new Map(), packets = new Map();
+  let durable = Boolean(storage);
+  function store() {
+    if (!storage) return;
+    try {
+      storage.setItem(storageKey, JSON.stringify({ entries: [...entries.values()], packets: [...packets.values()] }));
+      durable = true;
+    } catch { durable = false; }
+  }
+  function packetValue(input) {
+    const name = safeText(input.name, 100);
+    if (!name || !Array.isArray(input.members) || input.members.length < 2 || input.members.length > 20 ||
+      new Set(input.members).size !== input.members.length || !input.members.every(key => entries.has(key)) ||
+      (input.budget !== '' && !validAmount(input.budget))) throw Error('Check the packet name, parcels and budget.');
+    return Object.freeze({ id: input.id || crypto.randomUUID(), name, budget: input.budget, members: Object.freeze([...input.members]) });
+  }
+  try {
+    const copy = JSON.parse(storage?.getItem(storageKey) || 'null');
+    for (const row of copy?.entries || []) {
+      if (!COUNTIES.has(row.county) || !row.parcelId || row.key !== row.county + ':' + row.parcelId || !ACQUISITION_STAGES.includes(row.stage)) continue;
+      const work = {};
+      for (const [section, value] of Object.entries(row.work || {})) {
+        try { validateSection(section, value); work[section] = value; } catch { /* Skip an incompatible section. */ }
+      }
+      const notes = Array.isArray(row.notes) ? row.notes.filter(note => typeof note?.text === 'string' && Number.isFinite(Date.parse(note.at))) : [];
+      entries.set(row.key, Object.freeze({ ...row, work, notes }));
+    }
+    for (const row of copy?.packets || []) {
+      try { const packet = packetValue(row); packets.set(packet.id, packet); } catch { /* Parcel no longer on board. */ }
+    }
+  } catch { durable = false; }
+  function update(key, fields) {
+    if (!entries.has(key)) return false;
+    entries.set(key, Object.freeze({ ...entries.get(key), ...fields })); store(); return true;
+  }
   return Object.freeze({
+    survivesReload: () => durable,
     add(parcel) {
       const entry = acquisitionSnapshot(parcel);
       if (!entry) return null;
-      if (!entries.has(entry.key)) entries.set(entry.key, entry);
+      if (!entries.has(entry.key)) { entries.set(entry.key, entry); store(); }
       return entries.get(entry.key);
     },
-    move(key, stage) {
-      if (!ACQUISITION_STAGES.includes(stage) || !entries.has(key)) return false;
-      entries.set(key, Object.freeze({ ...entries.get(key), stage }));
-      return true;
+    move(key, stage) { return ACQUISITION_STAGES.includes(stage) && update(key, { stage }); },
+    saveWork(key, section, value) {
+      validateSection(section, value);
+      const old = entries.get(key);
+      return old && update(key, { work: { ...old.work, [section]: structuredClone(value) },
+        ...(section === 'terms' && value.phase ? { stage: value.phase } : {}) });
     },
-    remove(key) { return entries.delete(key); },
+    addNote(key, text) {
+      const note = safeText(text, 600), row = entries.get(key);
+      if (!row || !note) throw Error('Enter a note.');
+      return update(key, { notes: [{ text: note, at: new Date().toISOString(), author: 'You' }, ...(row.notes || [])] });
+    },
+    savePacket(input) {
+      const packet = packetValue(input); packets.set(packet.id, packet); store(); return packet;
+    },
+    packets: () => [...packets.values()],
+    remove(key) {
+      if ([...packets.values()].some(packet => packet.members.includes(key))) return false;
+      const removed = entries.delete(key); if (removed) store(); return removed;
+    },
+    dissolvePacket(id) { const removed = packets.delete(id); if (removed) store(); return removed; },
     all() { return Object.freeze([...entries.values()]); },
   });
 }
 
 /**
  * Criteria badges are NOT a candidate score and never filter out missing
- * records. Sourced acreage/addresses are provisional, sale asking prices
- * and legal development rights are UNKNOWN until separately evidenced.
+ * records. Acreage, addresses and documented asking prices are preliminary.
  */
 export function reviewLandCriteria(criteria, entry) {
   const findings = [];
@@ -153,7 +194,10 @@ export function reviewLandCriteria(criteria, entry) {
     }));
   }
   if (criteria?.budgetMax !== null && criteria?.budgetMax !== undefined) {
-    findings.push(Object.freeze({ field: 'Budget / asking price', status: 'unknown' }));
+    const sale = entry?.work?.sale;
+    const reported = sale?.source && sale.asOf && validAmount(sale.askingPrice, true);
+    findings.push(Object.freeze({ field: 'Budget / asking price',
+      status: reported ? (Number(sale.askingPrice) <= criteria.budgetMax ? 'reported-match' : 'reported-outside') : 'unknown' }));
   }
   if (criteria?.purpose) {
     findings.push(Object.freeze({ field: 'Permitted land use', status: 'unknown' }));

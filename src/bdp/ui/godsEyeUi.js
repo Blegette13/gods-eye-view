@@ -81,25 +81,34 @@ function attachLandSearch(search) {
   search.dataset.bdpLandSearchBound = 'true';
 
   search.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') window.dispatchEvent(new CustomEvent('land:parcel-clear'));
     if (event.key !== 'Enter') return;
     const command = parseBdpLandSearch(search.value, document.body.dataset.landSearchCounty);
     if (!command) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
-    search.classList.add('searching');
-    signalLandSearchState(search, 'searching', pendingMessage(command));
     window.dispatchEvent(new CustomEvent('bdp:land-search', { detail: command }));
   }, true);
 
-  window.addEventListener('land:discovery-county-changed', () => {
+  window.addEventListener('bdp:land-search', ({ detail: command }) => {
+    if (!['parcel', 'owner'].includes(command?.kind)) return;
+    search.classList.add('searching');
+    signalLandSearchState(search, 'searching', pendingMessage(command));
+  });
+  search.addEventListener('input', () => {
+    if (!search.value.trim()) window.dispatchEvent(new CustomEvent('land:parcel-clear'));
+  });
+  const clearParcelSearch = () => {
     const status = document.getElementById('land-search-status');
     if (parseBdpLandSearch(search.value)) search.value = '';
     if (!status?.dataset.searchState && !search.dataset.bdpSearchState) return;
     const mini = document.getElementById('location-mini-poi');
     if (mini && mini.textContent === status?.textContent) mini.textContent = '';
     signalLandSearchState(search, 'idle');
-  });
+  };
+  window.addEventListener('land:discovery-county-changed', clearParcelSearch);
+  window.addEventListener('land:parcel-dismissed', clearParcelSearch);
 
   window.addEventListener('bdp:land-search-result', (event) => {
     const result = event.detail || {};

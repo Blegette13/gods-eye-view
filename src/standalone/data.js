@@ -1,3 +1,4 @@
+import { cancelParcelReturn } from '../bdp/map/parcelReturnView.js';
 import { parcelMapMarker } from '../bdp/map/candidateHints.js';
 import { DataLayerManager } from '../data/manager.js';
 import flightsLayer from '../data/flights.js';
@@ -208,12 +209,19 @@ export function createStandaloneData({
     );
   });
 
+  const countyLayers = {
+    Bexar: bexarParcelLayer,
+    Travis: travisParcelLayer,
+    Williamson: williamsonParcelLayer,
+    Hays: haysParcelLayer,
+    Dallas: dallasParcelLayer,
+    Harris: harrisParcelLayer,
+  };
   let parcelSearchController = null;
-  let lookupLayer = null;
   const clearCountyLookup = () => {
+    cancelParcelReturn(viewer);
     parcelSearchController?.abort();
-    lookupLayer?.hideCard();
-    lookupLayer = null;
+    for (const layer of Object.values(countyLayers)) layer.hideCard();
   };
   const handleBdpLandSearch = async (event) => {
     const command = event?.detail;
@@ -222,21 +230,12 @@ export function createStandaloneData({
     parcelSearchController?.abort();
     parcelSearchController = new AbortController();
     const { signal } = parcelSearchController;
-    const countyLayers = {
-      Bexar: bexarParcelLayer,
-      Travis: travisParcelLayer,
-      Williamson: williamsonParcelLayer,
-      Hays: haysParcelLayer,
-      Dallas: dallasParcelLayer,
-      Harris: harrisParcelLayer,
-    };
     const county = command.county || 'Bexar';
     const layer = countyLayers[county];
     if (!layer) return;
-    lookupLayer = layer;
     const layerId = layer.id;
-    for (const [name, other] of Object.entries(countyLayers)) {
-      if (name !== county) other.hideCard();
+    if (command.kind === 'owner') {
+      for (const other of Object.values(countyLayers)) other.hideCard();
     }
 
     // The manager performs a viewport fetch during its enable lifecycle.
@@ -330,15 +329,47 @@ export function createStandaloneData({
       );
     } finally {
       releaseFocusedLookup();
+      if (parcelSearchController?.signal === signal)
+        parcelSearchController = null;
     }
   };
+  const cancelParcelLookup = () => parcelSearchController?.abort();
+  const dismissLookup = () => {
+    const pending = Boolean(
+      parcelSearchController && !parcelSearchController.signal.aborted,
+    );
+    cancelParcelLookup();
+    const dismissed = Object.values(countyLayers).some((layer) =>
+      layer.dismissSelection(),
+    );
+    if (!dismissed && pending)
+      window.dispatchEvent(new CustomEvent('land:parcel-dismissed'));
+  };
+  const cancelPendingParcel = (event) => {
+    if (
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      document.body.dataset.landView !== 'acquisitions' &&
+      !document.getElementById('land-discovery-gate')
+    )
+      dismissLookup();
+  };
+  window.addEventListener('keydown', cancelPendingParcel);
+  window.addEventListener('land:parcel-dismissed', cancelParcelLookup);
+  window.addEventListener('land:parcel-clear', dismissLookup);
   window.addEventListener('land:discovery-county-changed', clearCountyLookup);
   window.addEventListener('bdp:land-search', handleBdpLandSearch);
   defer(() => {
     parcelSearchController?.abort();
     parcelSearchController = null;
+    window.removeEventListener('land:parcel-dismissed', cancelParcelLookup);
+    window.removeEventListener('land:parcel-clear', dismissLookup);
+    window.removeEventListener('keydown', cancelPendingParcel);
     window.removeEventListener('bdp:land-search', handleBdpLandSearch);
-    window.removeEventListener('land:discovery-county-changed', clearCountyLookup);
+    window.removeEventListener(
+      'land:discovery-county-changed',
+      clearCountyLookup,
+    );
   });
 
   let presetController = null;

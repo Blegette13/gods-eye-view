@@ -43,6 +43,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
   let candidateMarkers = [];
   let lookupResults = [];
   let pendingLookup = null;
+  let selectedResult = '';
   const viewportByCounty = new Map();
   let neighborsVisible = false;
   let boundaryAvailable = false;
@@ -290,6 +291,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
   function onLookupStarted(event) {
     const command = event.detail;
     if (!['parcel', 'owner'].includes(command?.kind)) return;
+    selectedResult = '';
     pendingLookup = { kind: command.kind, value: command.value, county: command.county || 'Bexar' };
     openedDuringSearch = true;
     if (lookupResults.length) {
@@ -305,10 +307,28 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     pendingLookup = null;
     renderCandidateMarkers();
   }
+  function rememberSelection(event) {
+    selectedResult = event.detail.county + ':' + event.detail.parcelId;
+  }
+  function clearDetailMarkers() {
+    selectedResult = '';
+    pendingLookup = null;
+    lookupResults = [];
+    renderCandidateMarkers();
+  }
+  window.addEventListener('land:parcel-selected', rememberSelection);
+  window.addEventListener('land:parcel-selection-cleared', clearDetailMarkers);
+  window.addEventListener('land:parcel-dismissed', clearDetailMarkers);
   window.addEventListener('bdp:land-search', onLookupStarted);
   window.addEventListener('bdp:land-search-result', onLookupFinished);
 
   function openProperty(candidate) {
+    const samePending = pendingLookup?.kind === 'parcel' && pendingLookup.county === candidate.county
+      && pendingLookup.value === candidate.parcelId;
+    if (samePending || selectedResult === candidate.county + ':' + candidate.parcelId) {
+      window.dispatchEvent(new CustomEvent('land:parcel-clear'));
+      return;
+    }
     const input = document.getElementById('location-search');
     if (input) input.value = candidate.county + ' parcel: ' + candidate.parcelId;
     window.dispatchEvent(new CustomEvent('bdp:land-search', {
@@ -651,6 +671,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     sourcePreview = null;
     lookupResults = [];
     pendingLookup = null;
+    selectedResult = '';
     candidateKey.hidden = true;
     lookupKey.hidden = true;
     openedDuringSearch = false;
@@ -961,6 +982,9 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       if (typeof unlistenFreeCamera === 'function') unlistenFreeCamera();
       clearNavigationLabels();
       altimeter.destroy();
+      window.removeEventListener('land:parcel-selected', rememberSelection);
+      window.removeEventListener('land:parcel-selection-cleared', clearDetailMarkers);
+      window.removeEventListener('land:parcel-dismissed', clearDetailMarkers);
       window.removeEventListener('bdp:land-search', onLookupStarted);
       window.removeEventListener('bdp:land-search-result', onLookupFinished);
       window.removeEventListener('land:parcel-viewport', onParcelViewport);

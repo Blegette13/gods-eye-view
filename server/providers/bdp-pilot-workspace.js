@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createPilotMemberMfaVerifier, isCustodianUuid } from './bdp-custodian-assurance.js';
 import { createPilotParcelSearch } from './bdp-pilot-parcel-search.js';
-import { createBexarWorkspaceSearch } from './bdp-pilot-bexar-live.js';
+import { createBexarWorkspaceSearch, bexarScreeningParcel } from './bdp-pilot-bexar-live.js';
 import { createSavedParcelOperations } from './bdp-pilot-saved-parcels.js';
 import { createProjectBoards } from './bdp-project-boards.js';
 import {
@@ -136,7 +136,16 @@ export function createPilotWorkspace({
     parcelSearch === true && bexarLive === true && createBexarWorkspaceSearch(readMember, publicParcelFetch);
   const shortlist =
     searchBexar && savedParcels === true && createSavedParcelOperations(readMember, searchBexar);
-  const projects = shortlist && projectBoards === true && createProjectBoards(readMember);
+  const projects = shortlist && projectBoards === true && createProjectBoards(readMember, async accountId => {
+    const parcel = await bexarScreeningParcel(accountId, publicParcelFetch, AbortSignal.timeout(15000));
+    const {screenBdpParcelIntelligence} = await import('./bdp-intelligence.js');
+    const {sourceCoverage,evidence} = await screenBdpParcelIntelligence(parcel);
+    // The board receives screening measurements. Geometry and the underlying provider payload stay here.
+    return {sourceCoverage,reportedAcres:parcel.property.acres,evidence:{
+      flood:evidence.flood ? {mapped_flood_percent:evidence.flood.mapped_flood_percent,coverage_complete:evidence.flood.coverage_complete} : null,
+      energy:evidence.energy ? {pipeline_crossing_count:evidence.energy.pipeline_crossing_count} : null,
+    }};
+  });
   return Object.freeze({
     async options(token) {
       const { status, factors } = await eligible(token);

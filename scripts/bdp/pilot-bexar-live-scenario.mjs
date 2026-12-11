@@ -1,26 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readResponseTextCapped } from '../../server/providers/common/http.js';
-import { bexarPublication, bexarQuery, bexarRecords } from '../../server/providers/bdp-pilot-bexar-live.js';
+import { bexarPublication, bexarQuery, bexarRecords, bexarScreeningParcel } from '../../server/providers/bdp-pilot-bexar-live.js';
 
 const id = { county: '48029', by: 'id', term: '109766' };
 const street = { ...id, by: 'address', term: '100 Military Plaza' };
 const cityHall = { accountId: id.term, siteAddress: '100 MILITARY PLAZA, SAN ANTONIO, TX 78205' };
 const reply = (body) => new Response(body, { headers: { 'content-type': 'application/json' } });
 
-export async function capturePublicReplies() {
-  // Only the civic example's three public GET replies cross into the network-isolated Docker check.
+export async function capturePublicReplies(includeFootprint = false) {
+  // Only the civic example's reviewed public replies enter the isolated fixture.
   const entries = [];
   async function capture(url, init) {
     const res = await fetch(url, init);
     if (
       res.status !== 200 ||
       res.redirected ||
-      !/^application\/json(?:\s*;|$)/i.test(res.headers.get('content-type') || '')
+      !/^application\/(?:geo\+)?json(?:\s*;|$)/i.test(res.headers.get('content-type') || '')
     )
       throw new Error('Bexar public source did not return JSON');
     const body = await readResponseTextCapped(res, 48 * 1024);
-    entries.push([url, body]);
+    if (!entries.some(([previous]) => previous === url)) entries.push([url, body]);
     return reply(body);
   }
   await bexarPublication(capture, AbortSignal.timeout(15000));
@@ -33,10 +33,14 @@ export async function capturePublicReplies() {
       'The live City Hall example changed or was unavailable',
     );
   }
+  if (includeFootprint) {
+    const parcel = await bexarScreeningParcel(id.term,capture,AbortSignal.timeout(20000));
+    assert.ok(parcel.property.geometry && parcel.parcelId === id.term);
+  }
   return JSON.stringify(entries);
 }
 
-export async function readPublicReplies(stream) {
+export async function readPublicReplies(stream, includeFootprint = false) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of stream) {
@@ -45,7 +49,7 @@ export async function readPublicReplies(stream) {
     chunks.push(chunk);
   }
   const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  assert.ok(Array.isArray(data) && data.length === 3);
+  assert.ok(Array.isArray(data) && data.length === (includeFootprint ? 4 : 3));
   const byUrl = new Map(data);
   return async (url) => {
     assert.ok(byUrl.has(url), 'Only the reviewed City Hall requests may be replayed');

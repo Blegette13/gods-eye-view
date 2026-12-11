@@ -36,3 +36,18 @@ node scripts/bdp/first-reviewer-provider-receipt-smoke.mjs --disposable-only --p
 The rehearsal retrieves the BCAD property ID and address for the San Antonio City Hall example, then runs in an isolated database with four temporary sign-ins across two fictional companies. It exercises private sharing, assignment, decisions, concurrent edits, history, archiving, ownership transfer and revoked access. Success prints **PASS collaborative acquisition pilot**. The automated rehearsal removes its temporary accounts and database when finished.
 
 The project schema and organization roster in this phase are for the disposable development pilot. A customer rollout needs a managed organization roster and a deployment migration. The current rehearsal uses explicit project memberships. A company reporting tree and delegated department-wide access remain future design decisions.
+
+## Parcel work and acquisition packets
+
+Open **Parcel workspace** from a map shortlist card or shared project card.
+
+| Workspace | Work recorded there |
+| --- | --- |
+| Screening | Record the seller or listing source and date. Compare acreage and purchase budget, set a flood-share limit and flag pipeline crossings. Run the parcel GIS checks to see source coverage, then save the measurements used in your review. |
+| Due diligence | Track deed, seller authority, taxes, survey, easements, title and access checks. Give each check a responsible person, due date and document reference. Keep office, seller, surveyor and title contacts in the directory. |
+| Deal | Record offers and counters and move into the signed-contract phase with a signature date. Track the deposit, contingencies and deadlines. Choose a purchase price and enter costs to calculate the total and cost per acre. Comparable sales supply a weighted price per acre and an estimate for the subject tract. |
+| Notes | Add dated conversation or decision notes. A shared project attributes each note to the signed-in teammate. |
+
+In **Acquisition packets**, group two or more parcels, enter a combined budget and review the combined acreage, acquisition cost and remaining budget. Enter shared transaction costs once across the parcels. A missing purchase price or cost keeps the combined total open. Parcel grouping records a proposed assembly. Confirm common boundaries against a survey. Project leads manage shared packets and current project members can read them.
+
+The local map preview keeps its parcel work in the current browser tab across refreshes when session storage is available. Signed-in team records use the Bexar development project service. The public map and a shared project have separate audiences.

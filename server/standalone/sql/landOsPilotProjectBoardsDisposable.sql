@@ -42,12 +42,23 @@ CREATE TABLE ldos_projects.parcels (
  stage text NOT NULL CHECK(stage IN ('Identified','Screening','Due Diligence','Negotiation','Under Contract','Acquired')),
  next_action text CHECK(length(next_action) BETWEEN 1 AND 200), due_on date CHECK(due_on BETWEEN DATE '0001-01-01' AND DATE '9999-12-31'),
  blocker text CHECK(length(blocker) BETWEEN 1 AND 300), disposition text NOT NULL DEFAULT 'Active' CHECK(disposition IN ('Active','Parked','Passed')),
+ work jsonb NOT NULL DEFAULT '{}',
  reason text CHECK(length(reason) BETWEEN 1 AND 600), pending jsonb, archived boolean NOT NULL DEFAULT false,
  version uuid NOT NULL DEFAULT gen_random_uuid(), PRIMARY KEY(org,project,property),
  FOREIGN KEY(org,project,owner_id) REFERENCES ldos_projects.members, CHECK ((next_action IS NULL)=(due_on IS NULL))
 );
 CREATE INDEX project_assigned_work ON ldos_projects.parcels(org,owner_id,project,property);
 CREATE INDEX project_open_decisions ON ldos_projects.parcels(org,project,property) WHERE pending IS NOT NULL AND NOT archived;
+CREATE TABLE ldos_projects.packets (
+ org uuid NOT NULL, project uuid NOT NULL, id uuid NOT NULL, name text NOT NULL CHECK(length(name) BETWEEN 1 AND 100),
+ budget numeric CHECK(budget BETWEEN 0 AND 1000000000000), version uuid NOT NULL DEFAULT gen_random_uuid(),
+ PRIMARY KEY(org,project,id), FOREIGN KEY(org,project) REFERENCES ldos_projects.projects
+);
+CREATE TABLE ldos_projects.packet_members (
+ org uuid NOT NULL, project uuid NOT NULL, packet uuid NOT NULL, property integer NOT NULL,
+ PRIMARY KEY(org,project,packet,property), FOREIGN KEY(org,project,packet) REFERENCES ldos_projects.packets ON DELETE CASCADE,
+ FOREIGN KEY(org,project,property) REFERENCES ldos_projects.parcels
+);
 CREATE TABLE ldos_projects.activity (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, org uuid NOT NULL, project uuid NOT NULL, property integer,
  actor uuid NOT NULL, event text NOT NULL, detail jsonb NOT NULL, at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -60,7 +71,7 @@ CREATE TABLE ldos_projects.receipts (
  PRIMARY KEY(org,actor,operation_id), FOREIGN KEY(org,actor) REFERENCES ldos_projects.directory
 );
 DO $$ DECLARE t text; BEGIN
- FOR t IN SELECT unnest(ARRAY['organizations','directory','projects','members','parcels','activity','receipts']) LOOP
+ FOR t IN SELECT unnest(ARRAY['organizations','directory','projects','members','parcels','packets','packet_members','activity','receipts']) LOOP
    EXECUTE format('ALTER TABLE ldos_projects.%I OWNER TO ldos_project_owner',t);
    EXECUTE format('ALTER TABLE ldos_projects.%I ENABLE ROW LEVEL SECURITY',t);
  END LOOP;
@@ -114,7 +125,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
  WITH page AS (
   SELECT a.id,a.at,a.event,a.detail,a.property,d.name FROM ldos_projects.activity a
   JOIN ldos_projects.directory d ON (d.org,d.id)=(a.org,a.actor)
-  WHERE a.org=company AND a.project=board AND (params->>'accountId'='' OR a.property=nullif(params->>'accountId','')::int)
+  WHERE a.org=company AND a.project=board AND (NOT (params ? 'notesOnly') OR a.event='comment') AND (params->>'accountId'='' OR a.property=nullif(params->>'accountId','')::int)
    AND (params->>'before'='' OR a.id<nullif(params->>'before','')::bigint) ORDER BY a.id DESC LIMIT 21
  ), visible AS (SELECT * FROM page ORDER BY id DESC LIMIT 20)
  SELECT jsonb_build_object('events',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id::text,'at',at,
@@ -180,10 +191,15 @@ BEGIN
  SELECT * INTO card FROM ldos_projects.parcels WHERE org=company AND project=board AND property=prop FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"error":"missing"}'; END IF;
  IF command IN ('assign','resolve','cardArchive','reopen') AND NOT lead THEN RETURN '{"error":"denied"}'; END IF;
- IF command='plan' AND NOT lead AND card.owner_id<>actor THEN RETURN '{"error":"denied"}'; END IF;
+ IF command IN ('plan','work') AND NOT lead AND card.owner_id<>actor THEN RETURN '{"error":"denied"}'; END IF;
  IF card.archived AND command<>'cardArchive' THEN RETURN '{"error":"archived"}'; END IF;
  IF command<>'comment' AND card.version IS DISTINCT FROM (params->>'version')::uuid THEN RETURN '{"error":"conflict"}'; END IF;
  CASE command
+ WHEN 'work' THEN
+  UPDATE ldos_projects.parcels SET work=jsonb_set(work,ARRAY[params->>'section'],(params->>'value')::jsonb),
+   stage=CASE WHEN params->>'section'='terms' THEN coalesce(nullif((params->>'value')::jsonb->>'phase',''),stage) ELSE stage END,
+   version=gen_random_uuid() WHERE org=company AND project=board AND property=prop;
+  detail:=jsonb_build_object('section',params->>'section');
  WHEN 'plan' THEN
   UPDATE ldos_projects.parcels SET stage=params->>'stage',next_action=nullif(params->>'nextAction',''),
    due_on=nullif(params->>'dueOn','')::date,blocker=nullif(params->>'blocker',''),version=gen_random_uuid()
@@ -224,6 +240,53 @@ BEGIN
  ELSE RETURN '{"error":"invalid"}';
  END CASE;
  RETURN detail;
+END $$;
+
+CREATE FUNCTION ldos_projects.packet_list(company uuid, board uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT jsonb_build_object(
+  'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('key',p.property::text,'archived',p.archived,
+   'work',jsonb_strip_nulls(jsonb_build_object('sale',p.work->'sale','costs',p.work->'costs','evidence',jsonb_build_object('reportedAcres',p.work->'evidence'->'reportedAcres'),'terms',p.work->'terms','comps',p.work->'comps')))
+   ORDER BY p.property) FROM ldos_projects.parcels p
+   WHERE p.org=company AND p.project=board AND (NOT p.archived OR EXISTS (SELECT FROM ldos_projects.packet_members m
+    WHERE (m.org,m.project,m.property)=(p.org,p.project,p.property)))),'[]'::jsonb),
+  'packets',coalesce((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'version',b.version,
+   'budget',coalesce(b.budget::text,''),'members',(SELECT jsonb_agg(m.property::text ORDER BY m.property)
+    FROM ldos_projects.packet_members m WHERE (m.org,m.project,m.packet)=(b.org,b.project,b.id))) ORDER BY b.name,b.id)
+   FROM ldos_projects.packets b WHERE b.org=company AND b.project=board),'[]'::jsonb))
+$$;
+
+CREATE FUNCTION ldos_projects.change_packet(company uuid,board uuid,command text,params jsonb) RETURNS jsonb
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE packet_key uuid := (params->>'packetId')::uuid; prior ldos_projects.packets%ROWTYPE;
+ wanted int[]; matched int; stamp uuid := nullif(params->>'version','')::uuid;
+BEGIN
+ SELECT * INTO prior FROM ldos_projects.packets WHERE org=company AND project=board AND id=packet_key FOR UPDATE;
+ IF prior.version IS DISTINCT FROM stamp THEN RETURN '{"error":"conflict"}'; END IF;
+ IF command='dissolve' THEN
+  IF prior.id IS NULL THEN RETURN '{"error":"missing"}'; END IF;
+  DELETE FROM ldos_projects.packets WHERE org=company AND project=board AND id=packet_key;
+  RETURN jsonb_build_object('name',prior.name);
+ END IF;
+ wanted:=string_to_array(params->>'members',',')::integer[];
+ IF cardinality(wanted) NOT BETWEEN 2 AND 20 OR cardinality(wanted)<>(SELECT count(DISTINCT n) FROM unnest(wanted) n)
+  THEN RETURN '{"error":"invalid"}'; END IF;
+ PERFORM p.property FROM ldos_projects.parcels p WHERE p.org=company AND p.project=board AND p.property=ANY(wanted)
+ AND (NOT p.archived OR EXISTS (SELECT FROM ldos_projects.packet_members m
+  WHERE (m.org,m.project,m.packet,m.property)=(company,board,packet_key,p.property))) ORDER BY p.property FOR SHARE OF p;
+ GET DIAGNOSTICS matched=ROW_COUNT;
+ IF matched<>cardinality(wanted) THEN RETURN '{"error":"missing"}'; END IF;
+ IF prior.id IS NULL THEN
+  INSERT INTO ldos_projects.packets(org,project,id,name,budget) VALUES(company,board,packet_key,params->>'name',nullif(params->>'budget','')::numeric)
+  ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN RETURN '{"error":"conflict"}'; END IF;
+ ELSE
+  UPDATE ldos_projects.packets SET name=params->>'name',budget=nullif(params->>'budget','')::numeric,version=gen_random_uuid()
+   WHERE org=company AND project=board AND id=packet_key;
+  DELETE FROM ldos_projects.packet_members WHERE org=company AND project=board AND packet=packet_key;
+ END IF;
+ INSERT INTO ldos_projects.packet_members SELECT company,board,packet_key,n FROM unnest(wanted) n;
+ RETURN jsonb_build_object('name',params->>'name','parcels',cardinality(wanted));
 END $$;
 
 CREATE FUNCTION ldos_projects.workspace(handle text,person uuid,issuer_value text,binding text,command text,params jsonb)
@@ -278,10 +341,20 @@ BEGIN
      ORDER BY d.name,d.id),'[]'::jsonb) FROM ldos_projects.directory d WHERE d.org=company AND d.active));
    END IF;
    RETURN NEXT; RETURN;
+  ELSIF command='packets' THEN result:=ldos_projects.packet_list(company,board); RETURN NEXT; RETURN;
+  ELSIF command='screen' THEN
+   SELECT jsonb_build_object('revision',grant_revision::text,'release',released,'projectVersion',j.version,'parcelVersion',p.version)
+    INTO result FROM ldos_projects.parcels p WHERE p.org=company AND p.project=board AND p.property=(params->>'accountId')::integer;
+   IF NOT FOUND THEN outcome:='missing'; END IF; RETURN NEXT; RETURN;
+  ELSIF command='workbook' THEN
+   SELECT jsonb_build_object('work',p.work,'version',p.version) INTO result FROM ldos_projects.parcels p
+    WHERE p.org=company AND p.project=board AND p.property=(params->>'accountId')::integer;
+   IF NOT FOUND THEN outcome:='missing'; END IF; RETURN NEXT; RETURN;
+  ELSIF command='notes' THEN result:=ldos_projects.history(company,board,params||'{"notesOnly":true}'::jsonb); RETURN NEXT; RETURN;
   ELSIF command='cards' THEN result:=ldos_projects.cards(company,me.id,params); RETURN NEXT; RETURN;
   ELSIF command='history' THEN result:=ldos_projects.history(company,board,params); RETURN NEXT; RETURN;
   END IF;
-  IF command IN ('team','archive','assign','resolve','reopen','cardArchive') AND my_role<>'Lead'
+  IF command IN ('team','archive','assign','resolve','reopen','cardArchive','packet','dissolve') AND my_role<>'Lead'
    THEN outcome:='denied'; RETURN NEXT; RETURN; END IF;
  END IF;
  IF op_key IS NULL THEN outcome:='invalid'; RETURN NEXT; RETURN; END IF;
@@ -303,6 +376,7 @@ BEGIN
  WHEN 'archive' THEN
   UPDATE ldos_projects.projects SET archived=(params->>'state'='archived'),version=gen_random_uuid() WHERE org=company AND id=board;
   detail:=jsonb_build_object('state',params->>'state');
+ WHEN 'packet','dissolve' THEN detail:=ldos_projects.change_packet(company,board,command,params);
  WHEN 'team' THEN detail:=ldos_projects.change_team(company,board,me.id,params);
  ELSE detail:=ldos_projects.change_card(company,board,me.id,person,issuer_value,my_role='Lead',command,params);
  END CASE;

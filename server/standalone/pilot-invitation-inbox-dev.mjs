@@ -29,6 +29,14 @@ const resources = new Map(
   ]),
 );
 
+for (const name of ['acquisition/workbook.js', 'acquisition/workbook.css', 'acquisition/casework.js',
+  'economics/acquisitionEconomics.js', 'title/ownershipReview.js']) {
+  resources.set('/pilot/' + name, {
+    type: name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+    body: readFileSync(new URL('../../src/bdp/' + name, import.meta.url)),
+  });
+}
+
 export async function startDisposableInvitationInbox({
   inbox,
   activation,

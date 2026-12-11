@@ -251,7 +251,7 @@
 .ldos-board-criteria-note { margin: 11px 0 0; color: #697d8d; font-size: 11px; line-height: 1.5; }
 .ldos-board-lanes {
   display: grid;
-  grid-template-columns: repeat(6, minmax(225px, 1fr));
+  grid-template-columns: repeat(5, minmax(225px, 1fr));
   align-items: start;
   gap: 14px;
   max-width: 1700px;
@@ -290,7 +290,7 @@ body[data-land-view='acquisitions'] #cesium-credits { visibility: hidden; }
 @media (max-width: 1100px) {
   .ldos-workspace-nav { top: 15px; right: 14px; }
   .ldos-acquisition-screen { padding-top: 110px; }
-  .ldos-board-lanes { grid-template-columns: repeat(6, 235px); }
+  .ldos-board-lanes { grid-template-columns: repeat(5, 235px); }
 }
 @media (max-width: 720px) {
   #land-discovery-gate .ldos-welcome-card { padding: 23px; }
@@ -1162,3 +1162,13 @@ body[data-land-view='acquisitions'] #land-browse-layers,
 #land-discovery-map-legend .ldos-map-legend-item[hidden] {
   display: none !important;
 }
+
+
+.ldos-board-lanes[hidden], .ldos-board-workarea[hidden], .ldos-board-packetarea[hidden] { display: none; }
+.ldos-board-packetarea, .ldos-board-workarea, .ldos-board-status { max-width: 1700px; margin: 0 auto 17px; }
+.ldos-board-workarea { max-width: 1040px; }
+.ldos-board-workarea > h2 { margin-bottom: .3rem; }
+.ldos-board-workarea > p, .ldos-stage-purpose { color: #50677a; font-size: .85rem; line-height: 1.5; }
+.ldos-board-work-button { background: #205d7e; color: white; padding: .65rem .85rem; border: 0; border-radius: 7px; cursor: pointer; }
+
+.ldos-card-work-summary:not(:empty) { margin: .6rem 0; border-left: 3px solid #378271; padding-left: .65rem; }

@@ -35,7 +35,7 @@ export function bexarQuery({ by, term }) {
   return { by, value: upper, where };
 }
 
-async function publicJson(fetchImpl, url, signal) {
+async function publicJson(fetchImpl, url, signal, geometry = false) {
   const response = await fetchImpl(url, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -49,10 +49,10 @@ async function publicJson(fetchImpl, url, signal) {
     if (
       response.status !== 200 ||
       response.redirected ||
-      !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')
+      !(geometry ? /^application\/(?:geo\+)?json(?:\s*;|$)/i : /^application\/json(?:\s*;|$)/i).test(response.headers.get('content-type') || '')
     )
       throw new Error('Public source unavailable');
-    return await readResponseJsonCapped(response, 48 * 1024);
+    return await readResponseJsonCapped(response, geometry ? 1000000 : 48 * 1024);
   } finally {
     if (!response.bodyUsed) await response.body?.cancel();
   }
@@ -82,6 +82,25 @@ export async function bexarPublication(fetchImpl, signal) {
   )
     throw new Error('Public source review unavailable');
   return new Date(meta.created).toISOString().slice(0, 10);
+}
+
+// Project GIS checks only use the released parcel's ID, reported acreage and polygon.
+export async function bexarScreeningParcel(id, fetchImpl, signal) {
+  const query = bexarQuery({by:'id',term:id});
+  if (!query || query.value !== id) throw Error('Invalid parcel ID');
+  await bexarPublication(fetchImpl, signal);
+  const params = new URLSearchParams({ f:'geojson', where:query.where, outFields:'PropID,legal_acre',
+    returnGeometry:'true', outSR:'4326', resultRecordCount:'2' });
+  const data = await publicJson(fetchImpl, service + '/0/query?' + params, signal, true);
+  const feature = data?.features?.[0];
+  if (data?.type !== 'FeatureCollection' || data.features.length !== 1 || data.exceededTransferLimit ||
+      feature.properties?.PropID !== Number(id) || !['Polygon','MultiPolygon'].includes(feature.geometry?.type))
+    throw Error('Published parcel geometry unavailable');
+  const raw = feature.properties.legal_acre;
+  const acres = typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : null;
+  return { id:'48029:' + id, parcelId:id, county:'Bexar', countyFips:'48029',
+    property:{geometry:feature.geometry,acres:Number.isFinite(acres) && acres>0 ? acres : null},
+    source:{provider:'San Antonio GIS / BCAD Parcels',recordCurrency:'unknown'} };
 }
 
 export async function bexarRecords(query, fetchImpl, signal) {

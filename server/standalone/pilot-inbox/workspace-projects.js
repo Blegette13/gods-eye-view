@@ -1,5 +1,7 @@
 import { element, button, field, editor, projectCard, historyPanel } from './workspace-project-cards.js';
 
+import { packetPanel, parcelWorkbook } from './acquisition/workbook.js';
+
 export function connectProjectBoards(request, refreshAccess, openBexar) {
   const el = (id) => document.getElementById(id);
   const panel = el('project-panel'),
@@ -27,6 +29,7 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
     queue = 'decisions',
     owner = '',
     archived = false;
+  let openedFile = '', openedTab = '', openedPackets = '';
   let pages = [''],
     after = null,
     sharing = null,
@@ -59,7 +62,7 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
     shareForm.reset();
     shareForm.elements.project.replaceChildren();
     sharePreview.textContent = shareAudience.textContent = '';
-    org = selected = owner = '';
+    org = selected = owner = openedFile = openedTab = openedPackets = '';
     tab = 'project';
     queue = 'decisions';
     archived = false;
@@ -181,6 +184,69 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
     }
     settings.append(historyPanel(selected, '', history));
   }
+  function bookPanel(card) {
+    const scope = { org, project: card.project, accountId: card.accountId };
+    const key = [org,card.project,card.accountId].join('/');
+    const box = element('details'), body = element('div');
+    box.append(element('summary','Open parcel workspace'), body);
+    const signal = AbortSignal.any([reading.signal, session.signal]);
+    const editable = !card.archived && !card.projectArchived;
+    let loaded = false;
+    box.ontoggle = async () => {
+      if (signal.aborted) return;
+      if (!box.open) { if (openedFile === key) openedFile = openedTab = ''; return; }
+      if (openedFile !== key) openedTab = '';
+      openedFile = key;
+      if (loaded) return;
+      loaded = true; body.textContent = 'Loading parcel work…';
+      try {
+        const record = await read('workbook',scope,signal);
+        if (signal.aborted || !body.isConnected) return;
+        body.replaceChildren(parcelWorkbook({
+          entry: { key: 'Bexar:' + card.accountId, county: 'Bexar', stage: card.stage, work: record.work },
+          initialTab: openedTab, onTab: name => { openedFile = key; openedTab = name; },
+          getScreening: async () => (await read('screen',scope,signal)).screening,
+          shared: true, canNote: editable, editable: editable && (card.lead || card.owner === home.me),
+          save: (section,value) => change('work',{...scope,version: record.version,section,value: JSON.stringify(value)}),
+          addNote: note => change('comment',{...scope,note,evidence:''}),
+          readNotes: async before => {
+            const data = await read('notes',{...scope,before: before || ''},signal);
+            return {next: data.next, notes: data.events.map(e => ({author:e.actor,at:e.at,text:e.detail.note}))};
+          },
+        }));
+      } catch { if (!signal.aborted) { loaded = false; body.textContent = 'Parcel work unavailable. Reopen to try again.'; } }
+    };
+    box.open = openedFile === key;
+    return box;
+  }
+  function projectPackets() {
+    const key = org + '/' + selected, scope = {org,project: selected};
+    const box = element('details'), body = element('div');
+    const canEdit = context.lead && !context.archived;
+    const signal = AbortSignal.any([reading.signal, session.signal]);
+    box.append(element('summary','Project acquisition packets'),body);
+    let loaded = false;
+    box.ontoggle = async () => {
+      if (signal.aborted) return;
+      if (!box.open) { if (openedPackets === key) openedPackets = ''; return; }
+      openedPackets = key;
+      if (loaded) return;
+      loaded = true; body.textContent = 'Loading packets…';
+      try {
+        const data = await read('packets',scope,signal);
+        if (signal.aborted || !body.isConnected) return;
+        body.replaceChildren(packetPanel({
+          entries:data.entries.map(row => ({...row, address:'Bexar parcel ' + row.key})), packets:data.packets,
+          shared:true, editable:canEdit,
+          save: p => change('packet',{...scope,packetId:p.id || crypto.randomUUID(),version:p.version || '',
+            name:p.name,budget:p.budget,members:p.members.join(',')}),
+          dissolve: p => change('dissolve',{...scope,packetId:p.id,version:p.version}),
+        }));
+      } catch { if (!signal.aborted) { loaded = false; body.textContent = 'Packets unavailable. Reopen to try again.'; } }
+    };
+    box.open = openedPackets === key;
+    return box;
+  }
   function selectFilter(label, options, value, apply) {
     const wrapper = field(label, 'filter', { options, value });
     wrapper.querySelector('select').onchange = (event) => {
@@ -264,6 +330,7 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
       context = info;
       addTeamControls();
       if (tab === 'project') {
+        settings.append(projectPackets());
         selectFilter(
           'Accountable owner',
           [['', 'All owners'], ...context.members.map((m) => [m.id, m.name])],
@@ -319,6 +386,7 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
             act: change,
             open: gotoProject,
             openBexar,
+            workPanel: bookPanel,
             history,
           }),
         ),
@@ -355,6 +423,9 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
     conflict: 'This record changed. Review the latest version before editing.',
   };
   const confirmations = {
+    work: 'Parcel workspace saved.',
+    packet: 'Acquisition packet saved.',
+    dissolve: 'Packet dissolved.',
     create: 'Project created.',
     team: 'Project team updated.',
     share: 'Parcel is on the project board.',
@@ -371,7 +442,7 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
     return execute({ command, data: { ...values, org, operationId: crypto.randomUUID() } });
   }
   async function execute(action) {
-    if (busy || !session || !action || action.data.org !== org) return;
+    if (busy || !session || !action || action.data.org !== org) return false;
     const active = session;
     busy = true;
     panel.inert = true;
@@ -379,16 +450,16 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
     text('Saving…');
     try {
       const reply = await api(action.command, action.data, active.signal);
-      if (session !== active) return;
+      if (session !== active) return false;
       if (reply.status === 400) {
         retry = null;
         text('Check the required fields and use a complete HTTPS evidence link.');
-        return;
+        return false;
       }
       if (reply.status === 404 || reply.status === 409) {
         retry = null;
         await load(conflicts[reply.data.problem] ?? 'This parcel is no longer available.');
-        return;
+        return false;
       }
       if (reply.status !== 200) throw new Error('Confirmation unavailable');
       retry = null;
@@ -400,11 +471,13 @@ export function connectProjectBoards(request, refreshAccess, openBexar) {
         pages = [''];
       }
       await load(confirmations[action.command]);
+      return true;
     } catch (error) {
       if (active === session && error.name !== 'AbortError') {
         retry = action;
         await load('Could not confirm the change. Check the board before retrying.');
       }
+      return false;
     } finally {
       if (active === session) {
         busy = false;

@@ -55,8 +55,11 @@ export function editor(title, fields, submit, action) {
   return details;
 }
 const pairs = (values) => values.map((v) => [v, v]);
-const stages = ['Identified', 'Screening', 'Due Diligence', 'Negotiation', 'Under Contract', 'Acquired'];
+const stages = ['Identified', 'Screening', 'Due Diligence', 'Deal', 'Acquired'];
 const eventNames = {
+  work: 'Parcel workspace updated',
+  packet: 'Acquisition packet saved',
+  dissolve: 'Packet dissolved',
   create: 'Project created',
   team: 'Project membership changed',
   archive: 'Project archive changed',
@@ -156,7 +159,7 @@ export function historyPanel(project, accountId, history) {
   };
   return details;
 }
-export function projectCard(card, { me, projectView, members, act, open, openBexar, history }) {
+export function projectCard(card, { me, projectView, members, act, open, openBexar, history, workPanel }) {
   const li = element('li');
   li.className = 'project-card';
   li.dataset.parcel = card.accountId;
@@ -212,6 +215,7 @@ export function projectCard(card, { me, projectView, members, act, open, openBex
   if (!projectView) li.append(button('Open project', () => open(card.project)));
   li.append(button('Open latest parcel record', () => openBexar(card.accountId)));
   if (!projectView) return li;
+  li.append(workPanel(card));
   if (editable) {
     if (card.lead || card.owner === me)
       li.append(
@@ -220,7 +224,7 @@ export function projectCard(card, { me, projectView, members, act, open, openBex
           [
             field('Acquisition stage', 'stage', {
               options: pairs(stages),
-              value: card.stage,
+              value: ['Negotiation','Under Contract'].includes(card.stage) ? 'Deal' : card.stage,
               required: true,
             }),
             field('Next action', 'nextAction', { value: card.nextAction }),
@@ -228,7 +232,7 @@ export function projectCard(card, { me, projectView, members, act, open, openBex
             field('Blocker', 'blocker', { max: 300, value: card.blocker }),
           ],
           'Save work',
-          (v) => call('plan', v),
+          (v) => call('plan', { ...v, stage: v.stage === 'Deal' ? (card.stage === 'Under Contract' ? card.stage : 'Negotiation') : v.stage }),
         ),
       );
     li.append(
