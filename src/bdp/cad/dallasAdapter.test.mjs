@@ -65,3 +65,23 @@ test('capped, malformed and repeated DCAD features fail the screen', async () =>
     assert.equal((await dallasCadAdapter.fetchParcel('12')).id, '48113:12');
   } finally { globalThis.fetch = prior; }
 });
+
+test('DCAD can identify alphanumeric accounts and explicitly labelled parcel acreage', () => {
+  const p = { PARCELID: '0000076731600000A', PRPRTYDSCRP: 'BLK C/7729 ACS 005.473    ' };
+  const parcel = normalizeDallasFeature(feature(p));
+  assert.equal(parcel.parcelId, p.PARCELID);
+  assert.equal(parcel.property.acres, 5.473);
+  assert.equal(parcel.providerData.acreageSource, 'PRPRTYDSCRP');
+  assert.equal(new URL(buildDallasParcelLookupUrl(p.PARCELID.toLowerCase())).searchParams.get('where'), "PARCELID='" + p.PARCELID + "'");
+  for (const desc of ['BLK 5 LT 15', 'TR 3 ACS 5-15', 'ACS 6 AND ACS 9', 'UND 1/2 INT ACS 10',
+    '5 ACS', 'TR 4 ACS 8 LESS 2', 'ACRES .', 'ACS 10/2', 'ACS 3,4', 'TR 10 LESS ACS 7.01', 'INT IN TRACT ACS 6']) {
+    assert.equal(normalizeDallasFeature(feature({ ...p, PRPRTYDSCRP: desc })).property.acres, null, desc);
+  }
+  assert.equal(normalizeDallasFeature(feature({ ...p, UNIT: '502' })).property.acres, null);
+  assert.equal(normalizeDallasFeature(feature({ ...p, CLASSDSCRP: 'CONDOMINIUM' })).property.acres, null);
+  assert.equal(normalizeDallasFeature(feature({ ...p, STATEDAREA: '7 AC' })).property.acres, 7);
+  assert.equal(normalizeDallasFeature(feature({ ...p, STATEDAREA: 'unverified' })).property.acres, null);
+  assert.equal(normalizeDallasFeature(feature({ ...p, STATEDAREA: '5,2 AC' })).property.acres, null);
+  assert.equal(normalizeDallasFeature(feature({ ...p, STATEDAREA: '1,250.5 acres' })).property.acres, 1250.5);
+  assert.throws(() => buildDallasParcelLookupUrl("00A1'"), /Invalid/);
+});

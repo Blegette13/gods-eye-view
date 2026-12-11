@@ -1,20 +1,7 @@
-import { radiusEnvelope } from './discoveryGeography.js';
+import { countyEnvelope, radiusEnvelope } from './discoveryGeography.js';
 import { TXDOT_ROADWAYS_LAYER_URL } from '../transportation/txdotContract.js';
 
 const PLACES = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/28/query';
-
-function bboxOfFeature(feature) {
-  const geom = feature?.geometry;
-  if (!geom || !['Polygon','MultiPolygon'].includes(geom.type)) return null;
-  const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
-  const box = { west: Infinity, south: Infinity, east: -Infinity, north: -Infinity };
-  for (const rings of polys) for (const ring of rings) for (const p of ring) {
-    if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
-    box.west = Math.min(box.west, p[0]); box.east = Math.max(box.east, p[0]);
-    box.south = Math.min(box.south, p[1]); box.north = Math.max(box.north, p[1]);
-  }
-  return Number.isFinite(box.west) ? box : null;
-}
 
 function requestParams(box, extras) {
   if (!box) throw new Error('Source geography required for geographic labels');
@@ -27,7 +14,7 @@ function requestParams(box, extras) {
 }
 
 export function geographicLabelUrls({ countyFeature, point, radiusMiles }) {
-  const box = radiusMiles ? radiusEnvelope(point,radiusMiles) : bboxOfFeature(countyFeature);
+  const box = radiusMiles ? radiusEnvelope(point,radiusMiles) : countyEnvelope(countyFeature);
   const cities = requestParams(box,{
     where: "1=1", outFields: 'BASENAME,INTPTLAT,INTPTLON',
     returnGeometry: 'false', resultRecordCount: '75', f: 'json',

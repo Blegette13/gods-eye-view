@@ -92,6 +92,15 @@ function attachLandSearch(search) {
     window.dispatchEvent(new CustomEvent('bdp:land-search', { detail: command }));
   }, true);
 
+  window.addEventListener('land:discovery-county-changed', () => {
+    const status = document.getElementById('land-search-status');
+    if (parseBdpLandSearch(search.value)) search.value = '';
+    if (!status?.dataset.searchState && !search.dataset.bdpSearchState) return;
+    const mini = document.getElementById('location-mini-poi');
+    if (mini && mini.textContent === status?.textContent) mini.textContent = '';
+    signalLandSearchState(search, 'idle');
+  });
+
   window.addEventListener('bdp:land-search-result', (event) => {
     const result = event.detail || {};
     if (result.ok) {

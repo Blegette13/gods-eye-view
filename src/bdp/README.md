@@ -1067,8 +1067,10 @@ Dallas is the fifth selectable county: `dallas parcel: ID` and
 `dallas owner: NAME` query Dallas Central Appraisal District's ParcelPublishing
 polygon layer. Published parcel IDs, owner names, situs, description and
 appraisal observations feed the existing map, property panel and unified
-request. `STATEDAREA` is used as reported acreage only when the record explicitly
-states acres; otherwise acreage remains unknown. A reported revaluation year
+request. Parcel IDs preserve leading zeroes and can contain letters. DCAD acreage
+comes from an explicit `STATEDAREA` value or a single labelled tract acreage at
+the end of `PRPRTYDSCRP` when the stated area is blank. Ambiguous descriptions
+and unit-level interests without stated acreage stay unknown. A reported revaluation year
 is shown but does not verify current ownership, sale price or title. The
 County Clerk link is for manual public-record review. Capped responses,
 invalid geometry and repeated parcel IDs fail screening. BDP Validation

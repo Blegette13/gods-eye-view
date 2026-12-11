@@ -3,7 +3,7 @@ import { normalizeParcel, validateParcel } from '../parcels/parcelSchema.js';
 export const DALLAS_COUNTY_FIPS = '48113';
 export const DALLAS_PARCEL_LAYER_URL = 'https://maps.dcad.org/prdwa/rest/services/Property/ParcelQuery/MapServer/4';
 const FIELDS = ['OBJECTID', 'PARCELID', 'LOWPARCELID', 'OWNERNME1', 'OWNERNME2',
-  'PSTLADDRESS', 'SITEADDRESS', 'PRPRTYDSCRP', 'STATEDAREA', 'LNDVALUE',
+  'PSTLADDRESS', 'SITEADDRESS', 'UNIT', 'CLASSDSCRP', 'PRPRTYDSCRP', 'STATEDAREA', 'LNDVALUE',
   'IMPVALUE', 'CNTASSDVAL', 'LASTUPDATE', 'REVALYR'].join(',');
 const clean = (value) => String(value ?? '').trim();
 const numberOrNull = (value) => {
@@ -11,9 +11,13 @@ const numberOrNull = (value) => {
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 };
+// DCAD identifiers can contain letters and significant leading zeroes.
+function validIdentifier(value) {
+  return /^[A-Z0-9]{1,30}$/i.test(value) && /\d/.test(value);
+}
 function identifier(value) {
-  const raw = clean(value);
-  if (!/^\d{1,30}$/.test(raw)) throw new Error('Invalid Dallas parcel ID');
+  const raw = clean(value).toUpperCase();
+  if (!validIdentifier(raw)) throw new Error('Invalid Dallas parcel ID');
   return raw;
 }
 function owner(value) {
@@ -25,16 +29,28 @@ function limitWithin(value, maximum, fallback) {
   const number = Number(value);
   return Number.isInteger(number) && number >= 1 ? Math.min(number, maximum) : fallback;
 }
+// The DCAD map frequently leaves STATEDAREA blank while its legal description
+// ends with an explicit tract acreage (for example, "BLK 1 LT 4 ACS 5.05").
+function descriptionAcres(properties) {
+  if (clean(properties.UNIT) || /CONDO/i.test(clean(properties.CLASSDSCRP))) return null;
+  const description = clean(properties.PRPRTYDSCRP);
+  const units = description.match(/\b(?:ACRES?|ACS?)\b/gi);
+  if (units?.length !== 1 || /\b(?:UND|UNDIV|UNDIVIDED|UDI|UNIT|CONDOS?|CONDOMINIUMS?|COMMON|LESS|EXCEPT|EXCLUDING|EXCL|INTEREST|INT)\b|%/i.test(description)) return null;
+  const match = description.match(/\b(?:ACRES?|ACS?)\.?\s+(\d+(?:\.\d+)?|\.\d+)$/i);
+  return match ? numberOrNull(match[1]) : null;
+}
 function publishedAcres(value) {
-  const match = clean(value).match(/^([\d,]+(?:\.\d+)?)\s*(?:AC|ACRE|ACRES)\.?$/i);
+  const match = clean(value).match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)\s*(?:ACRES?|ACS?)\.?$/i);
   return match ? numberOrNull(match[1].replaceAll(',', '')) : null;
 }
 
 export function normalizeDallasFeature(feature) {
   const p = feature?.properties || {};
-  const parcelId = clean(p.PARCELID);
-  if (!/^\d{1,30}$/.test(parcelId) || !['Polygon', 'MultiPolygon'].includes(feature?.geometry?.type)) return null;
-  const acres = publishedAcres(p.STATEDAREA);
+  const parcelId = clean(p.PARCELID).toUpperCase();
+  if (!validIdentifier(parcelId) || !['Polygon', 'MultiPolygon'].includes(feature?.geometry?.type)) return null;
+  const stated = clean(p.STATEDAREA);
+  const acres = stated ? publishedAcres(stated) : descriptionAcres(p);
+  const acreageSource = acres === null ? null : (stated ? 'STATEDAREA' : 'PRPRTYDSCRP');
   const marketValue = numberOrNull(p.CNTASSDVAL);
   const ownerNames = [...new Set([clean(p.OWNERNME1), clean(p.OWNERNME2)].filter(Boolean))];
   const parcel = normalizeParcel({
@@ -47,12 +63,12 @@ export function normalizeDallasFeature(feature) {
       pricePerAcre: acres > 0 && marketValue !== null ? marketValue / acres : null },
     source: { cad: 'Dallas Central Appraisal District', provider: 'Dallas Central Appraisal District GIS',
       recordUrl: DALLAS_PARCEL_LAYER_URL, lastVerified: new Date().toISOString(), recordCurrency: 'unverified',
-      sourceNotice: 'DCAD publishes a parcel query map with owner and appraisal observations. Reported acreage is not surveyed acreage. A revaluation year or GIS update date does not establish current vesting, deed status, surveyed boundaries, or a current asking price. Verify with DCAD and recorded title/survey evidence.' },
+      sourceNotice: (acreageSource === 'PRPRTYDSCRP' ? 'Acreage is explicitly stated in the DCAD parcel description. ' : '') + 'DCAD publishes a parcel query map with owner and appraisal observations. Reported acreage is not surveyed acreage. A revaluation year or GIS update date does not establish current vesting, deed status, surveyed boundaries, or a current asking price. Verify with DCAD and recorded title/survey evidence.' },
   });
   const updated = numberOrNull(p.LASTUPDATE);
   parcel.providerData = { objectId: numberOrNull(p.OBJECTID), lowestParcelId: clean(p.LOWPARCELID),
     revaluationYear: numberOrNull(p.REVALYR), sourceLastUpdate: updated && !Number.isNaN(new Date(updated).getTime())
-      ? new Date(updated).toISOString() : null, statedArea: clean(p.STATEDAREA) };
+      ? new Date(updated).toISOString() : null, statedArea: stated, acreageSource };
   return validateParcel(parcel).length ? null : parcel;
 }
 

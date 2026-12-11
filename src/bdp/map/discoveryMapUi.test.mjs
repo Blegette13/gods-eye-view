@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import {
-  censusCountyUrl, countyForCriteria, countyPoint, validateCountyFeatures,
+  censusCountyUrl, countyForCriteria, countyPoint, countyEnvelope, validateCountyFeatures,
   radiusLineCoordinates, radiusEnvelope, countyBoundaryLines,
 } from './discoveryGeography.js';
 import { summarizeDiscoveryCandidates } from './discoveryFeedback.js';
@@ -116,7 +116,7 @@ function fixture({ preview = null, named = null } = {}) {
       type: 'FeatureCollection', features: [feature],
     }) }),
     console: { warn() {} },
-    censusCountyUrl, countyForCriteria, countyPoint, validateCountyFeatures,
+    censusCountyUrl, countyForCriteria, countyPoint, countyEnvelope, validateCountyFeatures,
     radiusLineCoordinates, radiusEnvelope, countyBoundaryLines,
     summarizeDiscoveryCandidates,
     freeBrowseCountyUrl, countyFromFreeBrowseResponse,
@@ -128,6 +128,7 @@ function fixture({ preview = null, named = null } = {}) {
     frameFreeBrowse: (view) => { view.freeBrowseFramed = true; },
     freeBrowseLookPoint: () => ({ latitude: 30.27, longitude: -97.74 }),
     mountCameraAltimeter: () => ({ destroy() {} }),
+    usesSpatialParcelSample: county => ['Bexar', 'Dallas'].includes(county),
     HIGH_ALTITUDE_DISCOVERY_COUNTIES: ['Travis', 'Williamson'], COUNTY_SCAN_LIMIT: 320,
     fetchHighAltitudeDiscovery: async (options) => (typeof preview === 'function' ? preview(options) : preview) || { state: 'unsupported', results: [] },
     fetchGeographicLabels: async () => named || { cityLabels: [], highwayLabels: [], errors: [] },

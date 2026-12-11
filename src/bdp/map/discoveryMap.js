@@ -1,11 +1,11 @@
 import * as Cesium from 'cesium';
 import {
-  censusCountyUrl, countyForCriteria, countyPoint,
+  censusCountyUrl, countyForCriteria, countyPoint, countyEnvelope,
   validateCountyFeatures, radiusLineCoordinates, radiusEnvelope,
   countyBoundaryLines,
 } from './discoveryGeography.js';
 import { summarizeDiscoveryCandidates } from './discoveryFeedback.js';
-import { fetchHighAltitudeDiscovery, HIGH_ALTITUDE_DISCOVERY_COUNTIES, COUNTY_SCAN_LIMIT } from './highAltitudeDiscovery.js';
+import { fetchHighAltitudeDiscovery, usesSpatialParcelSample, HIGH_ALTITUDE_DISCOVERY_COUNTIES, COUNTY_SCAN_LIMIT } from './highAltitudeDiscovery.js';
 import { fetchGeographicLabels } from './geographicLabels.js';
 import { frameGuidedRadius, frameFreeBrowse, freeBrowseLookPoint, mountCameraAltimeter, cameraHeightMeters } from './cameraAltitude.js';
 import {
@@ -39,6 +39,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
   let sources = [];
   let destroyed = false;
   let censusCenter = null;
+  let countyBounds = null;
   let candidateMarkers = [];
   let lookupResults = [];
   let pendingLookup = null;
@@ -240,6 +241,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     sourceScan = new AbortController();
     const { signal } = sourceScan;
     let sampled = prior?.sampled || 0;
+    let cursor = prior?.cursor;
     const found = new Map((prior?.results || []).map(item => [item.parcelId, item]));
     if (!append) sourcePreview = { state: 'loading', results: [] };
     moreButton.disabled = true;
@@ -248,7 +250,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     try {
       let page;
       do {
-        page = await fetchHighAltitudeDiscovery({ criteria: current, center: censusCenter, offset: sampled, signal });
+        page = await fetchHighAltitudeDiscovery({ criteria: current, center: censusCenter, countyBounds, offset: sampled, cursor, signal });
         if (signal.aborted || token !== sequence || destroyed) return;
         if (page.state !== 'sample') {
           sourcePreview = page;
@@ -257,6 +259,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
         }
         for (const record of page.results) found.set(record.parcelId, record);
         sampled += page.sampled;
+        cursor = page.cursor;
       } while (!found.size && page.sampled > 0 && page.moreAvailable && sampled < COUNTY_SCAN_LIMIT);
       sourcePreview = { ...page, results: [...found.values()], sampled,
         moreAvailable: page.moreAvailable && sampled < COUNTY_SCAN_LIMIT };
@@ -365,9 +368,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
           ? 'Map coverage is not yet established for these source records.'
           : 'No sourced parcels match these LIST filters. This is not an availability or zoning determination.'
         : sourcePreview?.state === 'sample'
-          ? current.county === 'Dallas' && (current.acresMin != null || current.acresMax != null)
-            ? 'No records in this sample supplied acreage in the requested range. Remove the acreage limits to see mapped parcels.'
-            : 'No matching parcels in the records checked. Try a wider area or acreage range.'
+          ? 'No matching parcels in the records checked. Try a wider area or acreage range.'
           : sourcePreview?.state === 'error' ? 'Retry the county search to see results.' : 'Waiting for county parcel records…';
       results.append(empty);
       return;
@@ -461,7 +462,8 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
         : (records.length === 1 ? ' preliminary match' : ' preliminary matches'));
       const scope = profile.radiusMiles ? ' within ' + profile.radiusMiles + ' mi of the county center' : '';
       matchDetails.textContent = 'Reviewed ' + sourcePreview.sampled + ' ' + profile.county +
-        ' County GIS records. Pins show the returned parcels' + scope + '. Coverage is not exhaustive.';
+        ' County GIS records' + (sourcePreview.spatialSample ? ' across the search area' : '') +
+        '. Pins show the returned parcels' + scope + '. Coverage is not exhaustive.';
       if (sourcePreview.possiblyMore && !sourcePreview.moreAvailable) matchDetails.textContent += ' Narrow the search to explore beyond this sample.';
       renderResultList(records);
       return;
@@ -631,6 +633,9 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
 
   async function setCriteria(criteria) {
     const token = ++sequence;
+    if (criteria?.county !== current?.county) window.dispatchEvent(new CustomEvent('land:discovery-county-changed', {
+      detail: { county: criteria?.county || null },
+    }));
     freeRequest?.abort();
     freeRequest = null;
     freeSequence++;
@@ -662,6 +667,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     enableParcels.textContent = 'Enable county parcels';
     erase();
     censusCenter = null;
+    countyBounds = null;
     boundaryAvailable = false;
     neighborsVisible = false;
     viewportByCounty.clear();
@@ -715,8 +721,9 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       return;
     }
     const supportsPreview = HIGH_ALTITUDE_DISCOVERY_COUNTIES.includes(current.county);
+    const needsGeography = current.radiusMiles > 0 || usesSpatialParcelSample(current.county);
     if (supportsPreview) {
-      if (current.radiusMiles === 0) void loadSourcePreview();
+      if (!needsGeography) void loadSourcePreview();
       else {
         sourcePreview = { state: 'loading', results: [] };
         updateFinder();
@@ -731,8 +738,9 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       const point = countyPoint(county);
       if (!point) throw new Error('Census county internal point was not returned');
       censusCenter = point;
+      countyBounds = countyEnvelope(county);
       if (current.radiusMiles > 0 && !openedDuringSearch) frameGuidedRadius(viewer, point, current.radiusMiles);
-      if (supportsPreview && current.radiusMiles > 0) void loadSourcePreview();
+      if (supportsPreview && needsGeography) void loadSourcePreview();
       updateFinder();
       let neighbors = [];
       let neighborsUnavailable = false;
@@ -804,7 +812,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
         status(
           neighborsUnavailable
             ? 'Source county line loaded; neighboring boundaries unavailable. Radius is a distance guide.'
-            : 'Source geometry only · match totals appear in the left search panel for loaded parcel views.',
+            : 'The outline and radius show the search geography. Select a parcel pin to open its county record.',
           { withRadius: current.radiusMiles > 0, withNearby: neighbors.length > 0 },
         );
         if (current.radiusMiles === 0 && !openedDuringSearch) await viewer.flyTo(main, { duration: 1.5 });
@@ -816,6 +824,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
       }
     } catch (error) {
       if (signal.aborted || token !== sequence || destroyed) return;
+      if (supportsPreview && current.radiusMiles === 0 && needsGeography && !censusCenter) void loadSourcePreview();
       if (supportsPreview && current.radiusMiles > 0 && !censusCenter) {
         sourcePreview = { state: 'error', results: [], message: 'The Census county center is unavailable for this radius.' };
         updateFinder();
@@ -927,7 +936,7 @@ export function createDiscoveryMap({ viewer, initialCriteria = null, onGuidedNav
     if (!current || destroyed) return;
     renderCandidateMarkers();
     if (boundaryAvailable) {
-      status('Boundary colors show geography only. Match counts reflect the current loaded map view.', {
+      status('The outline and radius show the search geography. Select a parcel pin to open its county record.', {
         withRadius: current.radiusMiles > 0,
         withNearby: neighborsVisible,
       });

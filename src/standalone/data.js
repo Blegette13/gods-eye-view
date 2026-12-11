@@ -209,6 +209,12 @@ export function createStandaloneData({
   });
 
   let parcelSearchController = null;
+  let lookupLayer = null;
+  const clearCountyLookup = () => {
+    parcelSearchController?.abort();
+    lookupLayer?.hideCard();
+    lookupLayer = null;
+  };
   const handleBdpLandSearch = async (event) => {
     const command = event?.detail;
     if (!['parcel', 'owner'].includes(command?.kind) || !command.value) return;
@@ -227,6 +233,7 @@ export function createStandaloneData({
     const county = command.county || 'Bexar';
     const layer = countyLayers[county];
     if (!layer) return;
+    lookupLayer = layer;
     const layerId = layer.id;
     for (const [name, other] of Object.entries(countyLayers)) {
       if (name !== county) other.hideCard();
@@ -325,11 +332,13 @@ export function createStandaloneData({
       releaseFocusedLookup();
     }
   };
+  window.addEventListener('land:discovery-county-changed', clearCountyLookup);
   window.addEventListener('bdp:land-search', handleBdpLandSearch);
   defer(() => {
     parcelSearchController?.abort();
     parcelSearchController = null;
     window.removeEventListener('bdp:land-search', handleBdpLandSearch);
+    window.removeEventListener('land:discovery-county-changed', clearCountyLookup);
   });
 
   let presetController = null;

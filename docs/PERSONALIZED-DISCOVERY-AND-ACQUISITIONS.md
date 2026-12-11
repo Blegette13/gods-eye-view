@@ -9,6 +9,8 @@ The Bexar collaboration pilot adds shared projects, accountable owners and a sup
 
 Choose a county and enter the acreage or ZIP you want to check. The map requests a bounded sample from the selected county GIS service. A radius uses the Census county center. A 10-mile search opens at about 100 km with selectable pins and a property list. Larger search areas adjust to fit the screen. **Load more county source records** continues the sample, up to 320 source rows. Each green pin and list entry opens the same county parcel ID. A parcel or owner lookup uses the selected county unless you name a different one. Its blue pins and county label identify the lookup independently of the guided match count.
 
+Bexar and Dallas draw each page from areas around the Census county center and across the rest of the selected geography. Each area continues from its own last record when you load more. Dallas also reads an explicitly labelled tract acreage from the DCAD parcel description when the stated-area field is blank. The search preserves letters and leading zeroes in DCAD parcel IDs.
+
 The six configured map counties are Bexar, Dallas, Harris, Hays, Travis, and Williamson. Acreage and ZIP depend on what each county publishes. Hays uses a historical parcel copy. A search with only a county, budget, or purpose shows mapped parcels for exploration. Asking price, sale status, and permitted use require separate evidence.
 
 **View Texas** returns to the state overview. **Map layers** opens the layer panel on demand in guided and free browsing.

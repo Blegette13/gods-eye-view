@@ -91,6 +91,19 @@ export function radiusEnvelope(point, miles) {
   });
 }
 
+export function countyEnvelope(feature) {
+  const geom = feature?.geometry;
+  if (!geom || !['Polygon','MultiPolygon'].includes(geom.type)) return null;
+  const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
+  const box = { west: Infinity, south: Infinity, east: -Infinity, north: -Infinity };
+  for (const rings of polys) for (const ring of rings) for (const p of ring) {
+    if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+    box.west = Math.min(box.west, p[0]); box.east = Math.max(box.east, p[0]);
+    box.south = Math.min(box.south, p[1]); box.north = Math.max(box.north, p[1]);
+  }
+  return Number.isFinite(box.west) ? box : null;
+}
+
 export function countyBoundaryLines(features) {
   const output = [];
   for (const feature of features) {
