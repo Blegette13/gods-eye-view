@@ -1,5 +1,8 @@
 import * as Cesium from 'cesium';
-import { installTexasNavigation, usesTexasMap } from '../bdp/map/cameraAltitude.js';
+import {
+  installTexasNavigation,
+  usesTexasMap,
+} from '../bdp/map/cameraAltitude.js';
 import { createApplicationViewer } from '../app/viewer.js';
 import { registerDataCredits } from '../data/dataCredits.js';
 import { configureCreditKeyboardAccess } from '../creditKeyboard.js';

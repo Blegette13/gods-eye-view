@@ -26,7 +26,9 @@ export function createStandaloneControls({
     loaderStatus.textContent = 'Flying to Austin, TX...';
     defer(flyToAustin(viewer));
   } else {
-    loaderStatus.textContent = styleManager.hasShareState ? 'Restoring shared view...' : 'Opening the Texas map…';
+    loaderStatus.textContent = styleManager.hasShareState
+      ? 'Restoring shared view...'
+      : 'Opening the Texas map…';
   }
 
   return { styleManager, weatherEffects, cockpitCloudEffects };
